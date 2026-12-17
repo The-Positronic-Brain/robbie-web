@@ -30,6 +30,7 @@ export { Review } from './views/Review';
 export { Search } from './views/Search';
 export { Notes } from './views/Notes';
 export { Audit } from './views/Audit';
+export { Graph } from './views/Graph';
 export { VoiceNotes } from './views/VoiceNotes';
 export { Attention } from './views/Attention';
 

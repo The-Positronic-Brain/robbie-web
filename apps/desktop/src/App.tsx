@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from 'react-router-dom';
 import {
   Audit,
+  Graph,
   ErrorNote,
   Loading,
   Mission,
@@ -58,6 +59,7 @@ function Shell() {
             <Route path="/voice" element={<VoiceNotes />} />
             <Route path="/notes" element={<Notes />} />
             <Route path="/search" element={<Search />} />
+            <Route path="/graph" element={<Graph />} />
             <Route path="/audit" element={<Audit />} />
             <Route path="/bridge" element={<BridgeView />} />
             <Route path="/bridge/:folderId" element={<FolderView />} />
@@ -107,6 +109,9 @@ function Sidebar() {
         </NavLink>
         <NavLink to="/search" className={link}>
           Search
+        </NavLink>
+        <NavLink to="/graph" className={link}>
+          Graph
         </NavLink>
         <NavLink to="/audit" className={link}>
           Audit

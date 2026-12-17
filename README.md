@@ -4,11 +4,11 @@ The web workspace and the desktop app for [Robbie](https://github.com/The-Positr
 a self-hostable second brain. Both are clients of your own **Brain Server**; neither holds data
 the server does not.
 
-| Path           | What                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------- |
-| `apps/web`     | The browser workspace: missions, review queue, search, audit, voice and text notes    |
-| `apps/desktop` | A [Tauri](https://tauri.app) app: the same workspace plus a bridge to this computer   |
-| `packages/ui`  | `@robbie-brain/ui`, the shared surface: standing, the rail, the views (not published) |
+| Path           | What                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `apps/web`     | The browser workspace: missions, review queue, search, graph, audit, voice and text notes |
+| `apps/desktop` | A [Tauri](https://tauri.app) app: the same workspace plus a bridge to this computer       |
+| `packages/ui`  | `@robbie-brain/ui`, the shared surface: standing, the rail, the views (not published)     |
 
 ## How it relates to the core
 
@@ -34,7 +34,7 @@ pnpm dev:desktop        # a Tauri window (needs the Rust toolchain; see apps/des
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck
 pnpm build
-pnpm --filter @robbie-brain/desktop test:e2e     # 20 interface tests against the production bundle
+pnpm --filter @robbie-brain/desktop test:e2e     # 21 interface tests against the production bundle
 pnpm test:desktop                                # the Rust bridge tests plus the interface tests
 ```
 

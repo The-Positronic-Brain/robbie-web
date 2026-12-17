@@ -328,3 +328,19 @@ test('citing a line proposes a claim that points at the seconds it came from', a
   // A mission, or the pack it would have joined does not exist.
   expect(body.mission_id).toBeTruthy();
 });
+
+test('the belief graph can be read without the picture', async ({ page }) => {
+  await page.goto('/#/graph');
+
+  // Every point is a control named by what it is, and selecting one lists its connections as
+  // text: the drawing is never the only way to read the graph.
+  await page
+    .getByRole('button', { name: 'Claim you accepted: Hiring must finish by February.' })
+    .click();
+  const panel = page.locator('.panel').filter({ hasText: 'Hiring must finish by February.' });
+  await expect(panel.getByText('rests on')).toBeVisible();
+  await panel.getByRole('button', { name: 'The launch is in March.' }).click();
+
+  const premise = page.locator('.panel').filter({ hasText: 'The launch is in March.' });
+  await expect(premise.getByRole('button', { name: 'Planning note' })).toBeVisible();
+});

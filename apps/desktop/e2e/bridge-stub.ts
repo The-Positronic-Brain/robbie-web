@@ -215,6 +215,40 @@ const MISSIONS = {
   ],
 };
 
+const GRAPH = {
+  nodes: [
+    {
+      id: 'cl-premise',
+      kind: 'claim',
+      label: 'The launch is in March.',
+      space_id: 'sp-1',
+      detail: 'fact',
+      at: '2026-12-01T10:00:00Z',
+    },
+    {
+      id: 'cl-derived',
+      kind: 'claim',
+      label: 'Hiring must finish by February.',
+      space_id: 'sp-1',
+      detail: 'commitment',
+      at: '2026-12-02T10:00:00Z',
+    },
+    {
+      id: 'ev-plan',
+      kind: 'evidence',
+      label: 'Planning note',
+      space_id: 'sp-1',
+      detail: 'user',
+      at: '2026-11-30T10:00:00Z',
+    },
+  ],
+  edges: [
+    { source: 'ev-plan', target: 'cl-premise', kind: 'supports', detail: 'supports' },
+    { source: 'cl-derived', target: 'cl-premise', kind: 'depends_on', detail: 'derived_from' },
+  ],
+  truncated: false,
+};
+
 const REVIEW_QUEUE = {
   items: [
     {
@@ -268,6 +302,7 @@ export function stubScript(fixtures: { folders: typeof FOLDERS; changeset: typeo
         '/v1/missions': ${JSON.stringify(MISSIONS)},
         '/v1/claims/review-queue': ${JSON.stringify(REVIEW_QUEUE)},
         '/v1/audit': { items: [] },
+        '/v1/graph': ${JSON.stringify(GRAPH)},
         '/v1/evidence/audio': ${JSON.stringify({ items: VOICE_NOTES, next_cursor: null })},
         '/v1/evidence/ev-voice-1/audio': ${JSON.stringify(VOICE_DETAIL)},
       };
