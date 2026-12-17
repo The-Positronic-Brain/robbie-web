@@ -28,6 +28,7 @@ export { Missions } from './views/Missions';
 export { Mission } from './views/Mission';
 export { Review } from './views/Review';
 export { Search } from './views/Search';
+export { Notes } from './views/Notes';
 export { Audit } from './views/Audit';
 export { VoiceNotes } from './views/VoiceNotes';
 export { Attention } from './views/Attention';

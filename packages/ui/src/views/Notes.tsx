@@ -1,0 +1,229 @@
+import { useState } from 'react';
+import { useClient, useSession } from '../session';
+import { ErrorNote, Panel } from '../components/Bits';
+
+/**
+ * Text into the brain: a note typed here, or Markdown files brought in (core issue #2).
+ *
+ * Both are `POST /v1/captures`. A typed note is the person's own; files are declared
+ * `source_type: import` (ADR 0024), because a file someone keeps is not necessarily one they
+ * wrote, and a search kept to their own words should be able to leave it out.
+ */
+
+/** The capture fields the published SDK types do not list yet; the server reads them. */
+type CaptureInput = Parameters<ReturnType<typeof useClient>['client']['capture']>[0] & {
+  media_type?: 'text/plain' | 'text/markdown';
+  source_type?: 'import';
+};
+
+const MARKDOWN = /\.(md|markdown|mdown|mkd)$/i;
+/** The server's own ceiling is 1 MB of text per capture. */
+const MAX_BYTES = 1_000_000;
+
+interface FileOutcome {
+  name: string;
+  outcome: 'saved' | 'skipped' | 'failed';
+  detail?: string;
+}
+
+export function Notes() {
+  const { me } = useSession();
+  const { spaceIds } = useClient();
+  const spaces = me?.spaces ?? [];
+  const [spaceId, setSpaceId] = useState<string | undefined>(spaces[0]?.id ?? spaceIds[0]);
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Capture</p>
+          <h1>Text notes</h1>
+          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+            Write something down, or bring in Markdown files you already keep. Headings and code
+            blocks are understood; front matter is kept but not cited.
+          </p>
+        </div>
+      </div>
+
+      {spaces.length > 1 ? (
+        <label className="field" style={{ marginBottom: 'var(--s4)', maxWidth: 360 }}>
+          <span className="field__label">Space</span>
+          <select
+            className="input"
+            value={spaceId}
+            onChange={(event) => setSpaceId(event.target.value)}
+          >
+            {spaces.map((space) => (
+              <option key={space.id} value={space.id}>
+                {space.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
+      {spaceId ? (
+        <div className="stack">
+          <Write spaceId={spaceId} />
+          <Load spaceId={spaceId} />
+        </div>
+      ) : (
+        <p className="muted">This session cannot write into any space.</p>
+      )}
+    </>
+  );
+}
+
+function Write({ spaceId }: { spaceId: string }) {
+  const { client } = useClient();
+  const [title, setTitle] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  return (
+    <Panel title="Write a note">
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!text.trim()) return;
+          setBusy(true);
+          setError(null);
+          setSaved(null);
+          const input: CaptureInput = {
+            space_id: spaceId,
+            text,
+            media_type: 'text/markdown',
+            ...(title.trim() ? { title: title.trim() } : {}),
+          };
+          client
+            .capture(input)
+            .then(() => {
+              // Cleared only after the server has it: a failure leaves the text where it was.
+              setSaved(title.trim() || 'Your note');
+              setTitle('');
+              setText('');
+            })
+            .catch(setError)
+            .finally(() => setBusy(false));
+        }}
+      >
+        <input
+          className="input"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="Title (optional: the first heading is used otherwise)"
+          aria-label="Title"
+        />
+        <textarea
+          className="textarea"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          rows={10}
+          placeholder="Markdown works."
+          aria-label="Note"
+          required
+        />
+        <div className="row">
+          <button className="btn btn--primary" disabled={busy || !text.trim()}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>
+          {saved ? <span className="muted">Saved: {saved}.</span> : null}
+        </div>
+        <ErrorNote error={error} />
+      </form>
+    </Panel>
+  );
+}
+
+function Load({ spaceId }: { spaceId: string }) {
+  const { client } = useClient();
+  const [busy, setBusy] = useState(false);
+  const [outcomes, setOutcomes] = useState<FileOutcome[]>([]);
+
+  const load = async (files: File[]) => {
+    setBusy(true);
+    setOutcomes([]);
+    const results: FileOutcome[] = [];
+    // One at a time, in order: a folder of notes is small, and a server that refuses one file
+    // says why for that file rather than failing the batch.
+    for (const file of files) {
+      const name = file.webkitRelativePath || file.name;
+      if (!MARKDOWN.test(file.name)) {
+        results.push({ name, outcome: 'skipped', detail: 'not Markdown' });
+      } else if (file.size > MAX_BYTES) {
+        results.push({ name, outcome: 'skipped', detail: 'over 1 MB' });
+      } else {
+        const text = await file.text();
+        if (!text.trim()) {
+          results.push({ name, outcome: 'skipped', detail: 'empty' });
+        } else {
+          const input: CaptureInput = {
+            space_id: spaceId,
+            text,
+            media_type: 'text/markdown',
+            source_type: 'import',
+            occurred_at: new Date(file.lastModified).toISOString(),
+            metadata: { source: 'web-upload', path: name, file_size: file.size },
+          };
+          try {
+            await client.capture(input);
+            results.push({ name, outcome: 'saved' });
+          } catch (error) {
+            results.push({
+              name,
+              outcome: 'failed',
+              detail: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+      setOutcomes([...results]);
+    }
+    setBusy(false);
+  };
+
+  const count = (kind: FileOutcome['outcome']) => outcomes.filter((o) => o.outcome === kind).length;
+
+  return (
+    <Panel title="Load Markdown files">
+      <div className="stack">
+        <p className="muted measure">
+          Each file becomes one note, recorded as imported. Loading the same file again does not
+          make a second copy. For a whole folder that stays in sync, use the desktop app or{' '}
+          <span className="mono">brain import markdown</span>.
+        </p>
+        <input
+          type="file"
+          accept=".md,.markdown,.mdown,.mkd,text/markdown"
+          multiple
+          disabled={busy}
+          aria-label="Markdown files"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            if (files.length > 0) void load(files);
+          }}
+        />
+        {outcomes.length > 0 ? (
+          <>
+            <p className="apparatus">
+              {count('saved')} saved · {count('skipped')} skipped · {count('failed')} failed
+              {busy ? ' · working…' : ''}
+            </p>
+            <ul className="stack stack--tight" style={{ listStyle: 'none', padding: 0 }}>
+              {outcomes.map((o) => (
+                <li key={o.name} className={o.outcome === 'failed' ? 'error' : undefined}>
+                  <span className="mono">{o.name}</span> — {o.outcome}
+                  {o.detail ? ` (${o.detail})` : ''}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </div>
+    </Panel>
+  );
+}

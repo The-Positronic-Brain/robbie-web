@@ -5,6 +5,7 @@ import {
   Loading,
   Mission,
   Missions,
+  Notes,
   Review,
   Search,
   SessionProvider,
@@ -55,6 +56,7 @@ function Shell() {
             <Route path="/missions/:missionId" element={<Mission />} />
             <Route path="/review" element={<Review />} />
             <Route path="/voice" element={<VoiceNotes />} />
+            <Route path="/notes" element={<Notes />} />
             <Route path="/search" element={<Search />} />
             <Route path="/audit" element={<Audit />} />
             <Route path="/bridge" element={<BridgeView />} />
@@ -99,6 +101,9 @@ function Sidebar() {
         </NavLink>
         <NavLink to="/voice" className={link}>
           Voice notes
+        </NavLink>
+        <NavLink to="/notes" className={link}>
+          Text notes
         </NavLink>
         <NavLink to="/search" className={link}>
           Search
