@@ -6,7 +6,7 @@ the server does not.
 
 | Path           | What                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------- |
-| `apps/web`     | The browser workspace: missions, review queue, search, audit, voice notes             |
+| `apps/web`     | The browser workspace: missions, review queue, search, audit, voice and text notes    |
 | `apps/desktop` | A [Tauri](https://tauri.app) app: the same workspace plus a bridge to this computer   |
 | `packages/ui`  | `@robbie-brain/ui`, the shared surface: standing, the rail, the views (not published) |
 
