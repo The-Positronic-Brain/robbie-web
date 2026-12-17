@@ -59,7 +59,7 @@ attaches the credentials — so `@robbie-brain/sdk` runs unchanged, and nothing 
 the WebView can walk away with the token.
 
 Sign-in is the same development stopgap as everywhere else: §7.5 specifies OIDC with PKCE, and
-that provider is not wired up. Get a token with `pnpm dev:token alice`.
+that provider is not wired up. Get a token with `pnpm dev:token alice`, run in a checkout of the [core repository](https://github.com/The-Positronic-Brain/robbie).
 
 ## Working on it
 

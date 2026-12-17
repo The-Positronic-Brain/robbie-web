@@ -13,7 +13,7 @@ open http://localhost:8081
 pnpm dev
 ```
 
-Sign in with a token from `pnpm dev:token alice` and an organization id. There is no login
+Sign in with a token from `pnpm dev:token alice` (run in a checkout of the [core repository](https://github.com/The-Positronic-Brain/robbie), where that script lives) and an organization id. There is no login
 provider yet — §7.5 specifies OIDC Authorization Code + PKCE — and the sign-in screen says so
 rather than looking finished.
 
@@ -42,7 +42,8 @@ claims, use `<Claim>` and it will be consistent for free.
 
 ```bash
 pnpm exec playwright install chromium
-ROBBIE_TOKEN=$(cd ../.. && pnpm -s dev:token alice) \
+# ROBBIE_TOKEN comes from `pnpm -s dev:token alice`, run in your checkout of the core repository.
+ROBBIE_TOKEN=<token> \
 ROBBIE_ORGANIZATION_ID=<org-uuid> \
 pnpm test:e2e
 ```

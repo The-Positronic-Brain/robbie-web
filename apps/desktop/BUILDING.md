@@ -71,6 +71,11 @@ would not replace these.
 
 ## 3. The whole thing — against a live stack
 
+> **Where these commands run.** `pnpm up`, `pnpm db:*`, `pnpm dev:api`, `pnpm dev:worker` and
+> `pnpm dev:token` are scripts of the [core repository](https://github.com/The-Positronic-Brain/robbie), not of this repository: run them in a checkout of it.
+> Only `pnpm dev:desktop` runs here. `docker compose` paths below are relative to the core
+> repository too.
+
 This is where the app's actual claims get checked. Bring up the server:
 
 ```bash
@@ -93,8 +98,8 @@ pnpm dev:worker
 Mint a token and start the app:
 
 ```bash
-pnpm dev:token alice
-pnpm dev:desktop
+pnpm dev:token alice       # in the core repository
+pnpm dev:desktop           # in this repository
 ```
 
 On **WSL2/WSLg** the dev window needs its own message bus. GTK registers the application over

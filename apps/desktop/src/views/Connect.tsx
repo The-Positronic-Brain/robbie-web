@@ -117,6 +117,10 @@ export function Connect() {
           <p className="eyebrow" style={{ marginBottom: 'var(--s2)' }}>
             Getting a token
           </p>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 'var(--s2)' }}>
+            Run this in a checkout of the Robbie core repository, on the machine running your Brain
+            Server:
+          </p>
           <pre
             className="mono"
             style={{

@@ -5,7 +5,7 @@ import { useSession } from '@robbie-brain/ui';
  * Development sign-in.
  *
  * §7.5 specifies Authorization Code + PKCE against an OIDC provider. That provider is not
- * wired up yet, so this screen takes a token minted by `pnpm dev:token` and says so plainly.
+ * wired up yet, so this screen takes a token minted by `pnpm dev:token` (a script of the core repository) and says so plainly.
  * The alternative — inventing a browser-facing password endpoint — would mean building an
  * authentication surface we intend to delete, and would look permanent long after it stopped
  * being a stopgap.
@@ -90,6 +90,10 @@ export function SignIn() {
         >
           <p className="eyebrow" style={{ marginBottom: 'var(--s2)' }}>
             Getting a token
+          </p>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 'var(--s2)' }}>
+            Run this in a checkout of the Robbie core repository, on the machine running your Brain
+            Server:
           </p>
           <pre
             className="mono"
