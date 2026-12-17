@@ -4,9 +4,12 @@
 # only makes same-origin requests and no CORS policy has to be widened. That name is the one the
 # core repository's compose file gives the API; run this image elsewhere and edit deploy/nginx.conf.
 #
+# The build stage always runs on the builder's own architecture (the bundle is plain JavaScript), so
+# a multi-platform image needs no emulation.
+#
 #   docker build -f Dockerfile.web -t robbie-web .
 
-FROM node:24-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
