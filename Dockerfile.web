@@ -1,0 +1,27 @@
+# Robbie web — a static bundle behind nginx, for the Brain Server's docker compose stack.
+#
+# The proxy also terminates /v1 onto the service named `brain-api` on port 8080, so the browser
+# only makes same-origin requests and no CORS policy has to be widened. That name is the one the
+# core repository's compose file gives the API; run this image elsewhere and edit deploy/nginx.conf.
+#
+#   docker build -f Dockerfile.web -t robbie-web .
+
+FROM node:24-bookworm-slim AS build
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY apps/web/package.json     apps/web/
+COPY apps/desktop/package.json apps/desktop/
+COPY packages/ui/package.json  packages/ui/
+RUN pnpm install --frozen-lockfile
+
+COPY apps/web/    apps/web/
+COPY packages/ui/ packages/ui/
+RUN cd apps/web && pnpm exec vite build
+
+FROM nginx:1.27-alpine AS runtime
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
