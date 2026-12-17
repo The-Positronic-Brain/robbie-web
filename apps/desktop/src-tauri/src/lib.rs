@@ -663,6 +663,10 @@ async fn vault_capture(
             "kind": "text",
             "title": title,
             "text": text,
+            // Files the person keeps in a folder, not necessarily ones they wrote (ADR 0024):
+            // a search kept to their own words leaves these out. Part of the hashed body, so a
+            // file captured before this label gets a new key and the server deduplicates it.
+            "source_type": "import",
             "metadata": {
                 "source": "desktop-bridge",
                 "folder": vault.label,
