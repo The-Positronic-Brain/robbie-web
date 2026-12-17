@@ -339,6 +339,9 @@ test('the belief graph can be read without the picture', async ({ page }) => {
     .click();
   const panel = page.locator('.panel').filter({ hasText: 'Hiring must finish by February.' });
   await expect(panel.getByText('rests on')).toBeVisible();
+  // Evidence against a claim is named as such, never drawn as support.
+  await expect(panel.getByText('counts against this:')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Supplier email' })).toBeVisible();
   await panel.getByRole('button', { name: 'The launch is in March.' }).click();
 
   const premise = page.locator('.panel').filter({ hasText: 'The launch is in March.' });

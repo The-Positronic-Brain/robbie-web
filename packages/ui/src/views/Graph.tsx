@@ -19,6 +19,7 @@ const NODE_STYLE: Record<GraphNode['kind'], { fill: string; radius: number; name
 
 const EDGE_STYLE: Record<GraphEdge['kind'], { stroke: string; dash?: string; name: string }> = {
   supports: { stroke: 'var(--line-strong)', name: 'supports' },
+  refutes: { stroke: 'var(--danger)', name: 'counts against' },
   depends_on: { stroke: 'var(--cyan-ink)', name: 'rests on' },
   contradicts: { stroke: 'var(--danger)', dash: '4 3', name: 'contradicts' },
   in_mission: { stroke: 'var(--ink-faint)', dash: '2 3', name: 'belongs to' },

@@ -241,9 +241,18 @@ const GRAPH = {
       detail: 'user',
       at: '2026-11-30T10:00:00Z',
     },
+    {
+      id: 'ev-mail',
+      kind: 'evidence',
+      label: 'Supplier email',
+      space_id: 'sp-1',
+      detail: 'user',
+      at: '2026-12-03T10:00:00Z',
+    },
   ],
   edges: [
     { source: 'ev-plan', target: 'cl-premise', kind: 'supports', detail: 'supports' },
+    { source: 'ev-mail', target: 'cl-derived', kind: 'refutes', detail: 'refutes' },
     { source: 'cl-derived', target: 'cl-premise', kind: 'depends_on', detail: 'derived_from' },
   ],
   truncated: false,
