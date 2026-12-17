@@ -1,0 +1,31 @@
+{
+  "name": "robbie-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Robbie web workspace and desktop app",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.15.0",
+  "scripts": {
+    "typecheck": "pnpm -r exec tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "build": "pnpm --filter @robbie-brain/web build && pnpm --filter @robbie-brain/desktop vite:build",
+    "dev:web": "pnpm --filter @robbie-brain/web dev",
+    "dev:desktop": "pnpm --filter @robbie-brain/desktop dev",
+    "test:desktop": "pnpm --filter @robbie-brain/desktop test:rust && pnpm --filter @robbie-brain/desktop test:e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^24.19.5",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

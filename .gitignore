@@ -8,7 +8,11 @@ dist/
 coverage/
 test-results/
 playwright-report/
+.playwright/
 .eslintcache
-src-tauri/target/
 apps/desktop/src-tauri/target/
+# Tauri derives these schemas from the capability manifest at build time; the manifest itself
+# is committed.
 apps/desktop/src-tauri/gen/
+.vscode/*
+!.vscode/extensions.json

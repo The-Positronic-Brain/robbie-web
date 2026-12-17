@@ -1,0 +1,14 @@
+packages:
+  - 'apps/web'
+  - 'apps/desktop'
+  - 'packages/ui'
+
+# Dependencies permitted to run install scripts. esbuild fetches its platform binary that way.
+# Anything not listed is installed without executing its scripts; adding an entry is a
+# deliberate review step, not a reflex.
+allowBuilds:
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  - '@robbie-brain/contracts@0.1.0'
+  - '@robbie-brain/sdk@0.1.0'

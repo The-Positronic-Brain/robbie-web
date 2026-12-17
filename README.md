@@ -1,21 +1,54 @@
 # robbie-web
 
-Robbie web and desktop clients. Part of [Robbie](https://github.com/The-Positronic-Brain/robbie), an open, self-hostable second brain.
+The web workspace and the desktop app for [Robbie](https://github.com/The-Positronic-Brain/robbie),
+a self-hostable second brain. Both are clients of your own **Brain Server**; neither holds data
+the server does not.
 
-The browser app (`apps/web`), the Tauri desktop app (`apps/desktop`) and the shared UI kit (`packages/ui`).
+| Path           | What                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `apps/web`     | The browser workspace: missions, review queue, search, audit, voice notes             |
+| `apps/desktop` | A [Tauri](https://tauri.app) app: the same workspace plus a bridge to this computer   |
+| `packages/ui`  | `@robbie-brain/ui`, the shared surface: standing, the rail, the views (not published) |
 
-- **Stack:** TypeScript, pnpm, Tauri (Rust).
-- **Contract with the core:** Consumes `@robbie/contracts` and `@robbie/sdk` as published packages, pinned by version.
-- **Core, architecture and decisions:** [https://github.com/The-Positronic-Brain/robbie](https://github.com/The-Positronic-Brain/robbie) (ADRs, threat model, API docs).
+## How it relates to the core
 
-Status: scaffold. The code moves here from `apps/` in the core repository; until then the core
-repository is authoritative.
+This repository talks to the Brain Server only through its published API contract. It depends on
+[`@robbie-brain/contracts`](https://www.npmjs.com/package/@robbie-brain/contracts) and
+[`@robbie-brain/sdk`](https://www.npmjs.com/package/@robbie-brain/sdk) from npm, pinned by
+version; architecture decisions, the threat model and the server live in
+[the core repository](https://github.com/The-Positronic-Brain/robbie).
+
+## Develop
+
+Node 24 (`.nvmrc`) and pnpm 11.15.0 (`packageManager`). Start a Brain Server first, as described
+in the core repository, then:
+
+```bash
+pnpm install
+pnpm dev:web            # the browser workspace on :5173
+pnpm dev:desktop        # a Tauri window (needs the Rust toolchain; see apps/desktop/BUILDING.md)
+```
+
+## Check
+
+```bash
+pnpm format:check && pnpm lint && pnpm typecheck
+pnpm build
+pnpm --filter @robbie-brain/desktop test:e2e     # 20 interface tests against the production bundle
+pnpm test:desktop                                # the Rust bridge tests plus the interface tests
+```
+
+The web end-to-end suite skips itself without a live Brain Server; CI runs the build and the
+desktop suite.
 
 ## Security
 
 Report vulnerabilities as described in the core repository's
-[SECURITY.md](https://github.com/The-Positronic-Brain/robbie/blob/main/SECURITY.md). Never commit secrets, signing keys or `.env` files.
+[SECURITY.md](https://github.com/The-Positronic-Brain/robbie/blob/main/SECURITY.md). The desktop
+bridge is the security boundary of this repository (path containment, per-folder grants, no
+credentialed requests to other hosts): see
+[ADR 0016](https://github.com/The-Positronic-Brain/robbie/blob/main/adr/0016-desktop-local-bridge.md).
 
 ## Licence
 
-AGPL-3.0, as the core repository. See `LICENSE`.
+AGPL-3.0-or-later. See `LICENSE`.
