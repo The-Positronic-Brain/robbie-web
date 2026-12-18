@@ -59,6 +59,9 @@ export function Entities() {
   const [filter, setFilter] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
+  const [backfillError, setBackfillError] = useState<unknown>(null);
+  const backfillBusy = useRef(false);
 
   // Bumped whenever the scope changes or the view goes away. Anything that started under an
   // older value is stale and must not touch state.
@@ -72,22 +75,25 @@ export function Entities() {
   const listSeq = useRef(0);
   const pendingFocus = useRef<string | null>(wanted ? rowHeadingId(wanted) : null);
 
-  const fetchList = useCallback(async () => {
+  /** Read the list again. True only when this answer is the one now on screen. */
+  const fetchList = useCallback(async (): Promise<boolean> => {
     const mine = epoch.current;
     const seq = (listSeq.current += 1);
     if (spaceIds.length === 0) {
       setList({ items: [], truncated: false });
-      return;
+      return true;
     }
     try {
       const next = await client.listEntities(spaceIds, LIMIT);
       if (epoch.current === mine && listSeq.current === seq) {
         setList(next);
         setError(null);
+        return true;
       }
     } catch (cause) {
       if (epoch.current === mine && listSeq.current === seq) setError(cause);
     }
+    return false;
   }, [client, spaceKey]);
 
   useEffect(() => {
@@ -152,6 +158,48 @@ export function Entities() {
     [fetchList],
   );
 
+  // The backfill needs write access to every space it names, and the server refuses the whole
+  // call otherwise. A space whose role says reader is left out; a session that does not say
+  // (an older server) sends them all and shows the refusal if there is one.
+  const writableSpaceIds = useMemo(
+    () =>
+      spaceIds.filter((id) => {
+        const role = me?.spaces.find((space) => space.id === id)?.role;
+        return role !== 'reader';
+      }),
+    [me, spaceKey],
+  );
+
+  const findNames = async () => {
+    // No command id: the call queues only claims not already waiting, so repeating it is safe.
+    if (backfillBusy.current || writableSpaceIds.length === 0) return;
+    backfillBusy.current = true;
+    setBackfilling(true);
+    setBackfillError(null);
+    setNotice('');
+    const mine = epoch.current;
+    try {
+      const queued = await client.backfillEntities(writableSpaceIds);
+      if (epoch.current === mine) {
+        setNotice(
+          queued.claims === 0
+            ? 'Nothing to queue. Every claim that can be checked either has names already or is already waiting for a worker.'
+            : `${plural(queued.claims, 'claim', 'claims')} queued. The work runs in the background; names appear once a worker has finished, so refresh the list in a little while.`,
+        );
+      }
+    } catch (cause) {
+      if (epoch.current === mine) setBackfillError(cause);
+    } finally {
+      backfillBusy.current = false;
+      setBackfilling(false);
+    }
+  };
+
+  const refresh = async () => {
+    setNotice('');
+    if (await fetchList()) setNotice('List refreshed.');
+  };
+
   const items = list?.items ?? [];
   const visible = useMemo(() => {
     const query = fold(filter.trim());
@@ -192,6 +240,37 @@ export function Entities() {
           was drawn, or there is nothing here yet.
         </p>
       ) : null}
+
+      <section className="entities__backfill" aria-labelledby="entities-older">
+        <h2 id="entities-older">Older claims</h2>
+        <p className="muted measure">
+          Looks for names in claims that have none yet, including names you added since as another
+          name. It runs in the background and creates or changes no claim; when a worker has
+          finished, the names show up here. Claims in which no name is found are looked at again
+          each time.
+        </p>
+        <div className="row row--wrap">
+          <button
+            className="btn"
+            disabled={backfilling || writableSpaceIds.length === 0}
+            onClick={() => void findNames()}
+          >
+            {backfilling ? 'Queueing…' : 'Find names in older claims'}
+          </button>
+          <button className="btn" disabled={list === null && !error} onClick={() => void refresh()}>
+            Refresh list
+          </button>
+        </div>
+        {writableSpaceIds.length === 0 ? (
+          <p className="muted">
+            You can only read the spaces this session can reach, and finding names needs write
+            access to a space.
+          </p>
+        ) : writableSpaceIds.length < spaceIds.length ? (
+          <p className="muted">Spaces you can only read are left out.</p>
+        ) : null}
+        <ErrorNote error={backfillError} />
+      </section>
 
       {list === null ? (
         error ? null : (
@@ -293,7 +372,7 @@ function EntityRow({
   pending: boolean;
   run: Run;
   holds: (key: string) => boolean;
-  reload: () => Promise<void>;
+  reload: () => Promise<boolean>;
   changed: Changed;
 }) {
   const { client } = useClient();
@@ -455,7 +534,7 @@ function EntityDialog({
   pending: boolean;
   run: Run;
   holds: (key: string) => boolean;
-  reload: () => Promise<void>;
+  reload: () => Promise<boolean>;
   changed: Changed;
   onClose: () => void;
 }) {

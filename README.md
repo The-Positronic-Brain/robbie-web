@@ -34,7 +34,7 @@ pnpm dev:desktop        # a Tauri window (needs the Rust toolchain; see apps/des
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck
 pnpm build
-pnpm --filter @robbie-brain/desktop test:e2e     # 49 interface tests against the production bundle
+pnpm --filter @robbie-brain/desktop test:e2e     # 55 interface tests against the production bundle
 pnpm test:desktop                                # the Rust bridge tests plus the interface tests
 ```
 
@@ -49,6 +49,11 @@ entity, the server's 409 turns into an offer to merge the two instead of a dead 
 an entity in the Graph links straight to it. Every change is reversible and is sent with one
 command id per action, reused if the same action is retried. The interface tests run it against
 a stateful stub of these endpoints.
+
+"Find names in older claims" asks the server to look for names in claims that have none yet,
+including names added since as another name. It runs in the background, creates and changes no
+claim, and says how many claims it queued (or that there was nothing to queue); "Refresh list"
+shows the result once a worker has finished. It only sends spaces the session can write to.
 
 The web end-to-end suite skips itself without a live Brain Server; CI runs the build and the
 desktop suite.

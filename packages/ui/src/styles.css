@@ -1342,6 +1342,20 @@ input[type='radio'] {
   padding: 0;
 }
 
+.entities__backfill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-bottom: var(--s5);
+  padding: var(--s4) var(--s5);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+}
+
+.entities__backfill h2 {
+  font-size: 15px;
+}
+
 .entities__bar {
   align-items: flex-end;
   flex-wrap: wrap;

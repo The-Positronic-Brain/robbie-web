@@ -14,8 +14,8 @@ export const ME = {
   user: { id: 'u1', display_name: 'Alice Meridian', email: 'alice@example.test' },
   organizations: [{ id: 'org-1', name: 'Acme', slug: 'acme' }],
   spaces: [
-    { id: 'space-1', name: 'Engineering', organization_id: 'org-1' },
-    { id: 'space-2', name: 'Research', organization_id: 'org-1' },
+    { id: 'space-1', name: 'Engineering', organization_id: 'org-1', role: 'owner' },
+    { id: 'space-2', name: 'Research', organization_id: 'org-1', role: 'reader' },
   ],
   device_id: 'device-1',
 };
@@ -427,6 +427,15 @@ const ENTITY_BACKEND = `
     const roots = (spaceIds) =>
       rows.filter((row) => !row.merged_into && spaceIds.includes(row.space_id));
 
+    // Claims waiting for names. A backfill takes them all (a second one finds none: they are
+    // already waiting), and the "worker" finishes before the next list read, adding one entity.
+    let backlog = 3;
+    let workerPending = false;
+    const finishWork = () => {
+      if (!workerPending) return;
+      workerPending = false;
+      rows.push({ id: 'en-tiago', space_id: 'space-1', name: 'Tiago Reis', key: 'tiago reis', kind: 'person', merged_into: null, claims: ['cl-premise'] });
+    };
     const list = (spaceIds) => ({
       items: roots(spaceIds)
         .map((root) => ({
@@ -498,7 +507,20 @@ const ENTITY_BACKEND = `
     return {
       handle(args) {
         const url = new URL(args.path, 'http://stub');
+        if (args.method === 'POST' && url.pathname === '/v1/entities/backfill') {
+          const sent = JSON.parse(args.body);
+          log.push({ op: 'backfill', spaces: sent.space_ids });
+          if (window.__BACKFILL_BACKLOG__ !== undefined) {
+            backlog = window.__BACKFILL_BACKLOG__;
+            window.__BACKFILL_BACKLOG__ = undefined;
+          }
+          const claims = backlog;
+          backlog = 0;
+          if (claims > 0) workerPending = true;
+          return reply(202, { jobs: claims > 0 ? 1 : 0, claims });
+        }
         if (args.method === 'GET' && url.pathname === '/v1/entities') {
+          finishWork();
           return reply(200, list((url.searchParams.get('space_ids') || '').split(',')));
         }
         if (args.method === 'GET' && url.pathname === '/v1/graph') return reply(200, graph(__GRAPH__));

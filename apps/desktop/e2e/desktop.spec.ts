@@ -953,3 +953,106 @@ test('a link to an entity that is not there says so even when the list is empty'
   await expect(page.getByRole('heading', { name: 'No names yet' })).toBeVisible();
   await expect(page.getByText(/That entity is not in this list/)).toBeVisible();
 });
+
+/** Finding names in claims made before entities existed (POST /v1/entities/backfill). */
+const backfillCalls = async (page: Page) =>
+  (
+    await page.evaluate(
+      () =>
+        (window as unknown as { __ENTITY_LOG__: { op: string; spaces?: string[] }[] })
+          .__ENTITY_LOG__,
+    )
+  ).filter((entry) => entry.op === 'backfill');
+
+test('finding names queues the claims, says it runs in the background, and the refresh shows the result', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await expect(entityRow(page, 'Halcyon')).toBeVisible();
+  await page.getByRole('button', { name: 'Find names in older claims' }).click();
+
+  const status = page.getByRole('status').first();
+  await expect(status).toContainText('3 claims queued');
+  await expect(status).toContainText('in the background');
+  // Only the space this session can write to is sent; the read-only one is left out.
+  expect((await backfillCalls(page))[0]?.spaces).toEqual(['space-1']);
+  await expect(page.getByText('Spaces you can only read are left out.')).toBeVisible();
+
+  // The worker has not been waited for: nothing new is listed until the list is read again.
+  await expect(page.getByRole('heading', { name: 'Tiago Reis' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh list' }).click();
+  await expect(page.getByRole('heading', { name: 'Tiago Reis' })).toBeVisible();
+  await expect(status).toHaveText('List refreshed.');
+});
+
+test('with nothing to queue it says so instead of claiming work', async ({ page }) => {
+  await page.goto('/#/entities');
+  await expect(entityRow(page, 'Halcyon')).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __BACKFILL_BACKLOG__: number }).__BACKFILL_BACKLOG__ = 0;
+  });
+  await page.getByRole('button', { name: 'Find names in older claims' }).click();
+  await expect(page.getByRole('status').first()).toContainText('Nothing to queue');
+  await expect(page.getByRole('status').first()).not.toContainText('queued.');
+});
+
+test('the action is there when the list is empty', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.method === 'GET' && args.path.startsWith('/v1/entities')) {
+        return Promise.resolve({ status: 200, body: JSON.stringify({ items: [], truncated: false }) });
+      }
+      return original(command, args);
+    };
+  `);
+  await page.goto('/#/entities');
+  await expect(page.getByRole('heading', { name: 'No names yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Find names in older claims' }).click();
+  await expect(page.getByRole('status').first()).toContainText('3 claims queued');
+});
+
+test('a refused backfill shows the server’s reason', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.path === '/v1/entities/backfill') {
+        return Promise.resolve({ status: 403, body: JSON.stringify({ title: 'Forbidden', status: 403, detail: 'Finding names needs a user session.' }) });
+      }
+      return original(command, args);
+    };
+  `);
+  await page.goto('/#/entities');
+  await page.getByRole('button', { name: 'Find names in older claims' }).click();
+  await expect(page.getByRole('alert')).toContainText('Finding names needs a user session.');
+  await expect(page.getByRole('button', { name: 'Find names in older claims' })).toBeEnabled();
+});
+
+test('pressing the button twice queues once', async ({ page }) => {
+  await page.goto('/#/entities');
+  await expect(entityRow(page, 'Halcyon')).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Find names in older claims' })
+    .dblclick({ force: true })
+    .catch(() => undefined);
+  await expect(page.getByRole('status').first()).toContainText('3 claims queued');
+  expect(await backfillCalls(page)).toHaveLength(1);
+});
+
+test('a session that can only read is told why finding names is unavailable', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await original(command, args);
+      if (command === 'brain_request' && args.path === '/v1/me') {
+        const me = JSON.parse(result.body);
+        me.spaces.forEach((space) => { space.role = 'reader'; });
+        return { status: 200, body: JSON.stringify(me) };
+      }
+      return result;
+    };
+  `);
+  await page.goto('/#/entities');
+  await expect(page.getByRole('button', { name: 'Find names in older claims' })).toBeDisabled();
+  await expect(page.getByText(/needs write access to a space/)).toBeVisible();
+});
