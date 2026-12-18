@@ -22,6 +22,8 @@
   --navy: #0b1638;
   --cyan: #16c7d9;
   --gold: #f4b942;
+  /* People, organisations, projects and places in the belief graph (core ADR 0025). */
+  --entity: #8b5cf6;
   --white: #f7fafc;
   --slate: #53627a;
 

@@ -34,7 +34,7 @@ pnpm dev:desktop        # a Tauri window (needs the Rust toolchain; see apps/des
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck
 pnpm build
-pnpm --filter @robbie-brain/desktop test:e2e     # 21 interface tests against the production bundle
+pnpm --filter @robbie-brain/desktop test:e2e     # 22 interface tests against the production bundle
 pnpm test:desktop                                # the Rust bridge tests plus the interface tests
 ```
 

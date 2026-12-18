@@ -15,6 +15,15 @@ const NODE_STYLE: Record<GraphNode['kind'], { fill: string; radius: number; name
   claim: { fill: 'var(--cyan)', radius: 7, name: 'Claim you accepted' },
   evidence: { fill: 'var(--gold)', radius: 6, name: 'Note or file it rests on' },
   mission: { fill: 'var(--navy)', radius: 9, name: 'Mission' },
+  entity: { fill: 'var(--entity)', radius: 6, name: 'Person, place or project named' },
+};
+
+/** What an entity is, from its `detail`. */
+const ENTITY_KIND: Record<string, string> = {
+  person: 'Person',
+  organization: 'Organisation',
+  project: 'Project',
+  place: 'Place',
 };
 
 const EDGE_STYLE: Record<GraphEdge['kind'], { stroke: string; dash?: string; name: string }> = {
@@ -23,6 +32,7 @@ const EDGE_STYLE: Record<GraphEdge['kind'], { stroke: string; dash?: string; nam
   depends_on: { stroke: 'var(--cyan-ink)', name: 'rests on' },
   contradicts: { stroke: 'var(--danger)', dash: '4 3', name: 'contradicts' },
   in_mission: { stroke: 'var(--ink-faint)', dash: '2 3', name: 'belongs to' },
+  mentions: { stroke: 'var(--entity)', dash: '1 3', name: 'names' },
 };
 
 /**
@@ -31,8 +41,8 @@ const EDGE_STYLE: Record<GraphEdge['kind'], { stroke: string; dash?: string; nam
  *
  * Only what is believed now: a withdrawn claim is not drawn, and neither is any line to it.
  * Selecting a node lists its neighbours as text, so the picture is never the only way to read
- * the graph. People, projects and places are not nodes yet; claims are not split into
- * entities.
+ * the graph. The people, organisations, projects and places that claims name are points too
+ * (core ADR 0025), so two notes about the same person meet at that person.
  */
 export function Graph() {
   const { client, spaceIds } = useClient();
@@ -41,7 +51,7 @@ export function Graph() {
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
-    client.beliefGraph(spaceIds, 200).then(setGraph).catch(setError);
+    client.beliefGraph(spaceIds, 200, { entities: true }).then(setGraph).catch(setError);
   }, [client, spaceIds]);
 
   const positions = useMemo(
@@ -179,10 +189,18 @@ export function Graph() {
           </svg>
 
           {current ? (
-            <Panel title={NODE_STYLE[current.kind].name}>
+            <Panel
+              title={
+                current.kind === 'entity'
+                  ? (ENTITY_KIND[current.detail ?? ''] ?? NODE_STYLE.entity.name)
+                  : NODE_STYLE[current.kind].name
+              }
+            >
               <p className="measure">{current.label}</p>
               <div className="apparatus">
-                {current.detail ? <span>{current.detail.replace('_', ' ')}</span> : null}
+                {current.detail && current.kind !== 'entity' ? (
+                  <span>{current.detail.replace('_', ' ')}</span>
+                ) : null}
                 {current.at ? <span>{new Date(current.at).toLocaleString()}</span> : null}
                 {current.kind === 'mission' ? (
                   <Link to={`/missions/${current.id}`}>Open mission</Link>

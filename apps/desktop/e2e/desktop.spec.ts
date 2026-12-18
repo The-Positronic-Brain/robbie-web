@@ -347,3 +347,16 @@ test('the belief graph can be read without the picture', async ({ page }) => {
   const premise = page.locator('.panel').filter({ hasText: 'The launch is in March.' });
   await expect(premise.getByRole('button', { name: 'Planning note' })).toBeVisible();
 });
+
+test('a person named by two claims joins them', async ({ page }) => {
+  await page.goto('/#/graph');
+
+  await page.getByRole('button', { name: 'Person, place or project named: Mariana' }).click();
+  const panel = page.locator('.panel').filter({ hasText: 'Mariana' });
+  await expect(panel.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await expect(panel.getByText('names this:')).toHaveCount(2);
+  await expect(panel.getByRole('button', { name: 'The launch is in March.' })).toBeVisible();
+  await expect(
+    panel.getByRole('button', { name: 'Hiring must finish by February.' }),
+  ).toBeVisible();
+});

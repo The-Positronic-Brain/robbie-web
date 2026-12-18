@@ -249,11 +249,21 @@ const GRAPH = {
       detail: 'user',
       at: '2026-12-03T10:00:00Z',
     },
+    {
+      id: 'en-mariana',
+      kind: 'entity',
+      label: 'Mariana',
+      space_id: 'sp-1',
+      detail: 'person',
+      at: '2026-12-01T10:00:00Z',
+    },
   ],
   edges: [
     { source: 'ev-plan', target: 'cl-premise', kind: 'supports', detail: 'supports' },
     { source: 'ev-mail', target: 'cl-derived', kind: 'refutes', detail: 'refutes' },
     { source: 'cl-derived', target: 'cl-premise', kind: 'depends_on', detail: 'derived_from' },
+    { source: 'cl-premise', target: 'en-mariana', kind: 'mentions', detail: null },
+    { source: 'cl-derived', target: 'en-mariana', kind: 'mentions', detail: null },
   ],
   truncated: false,
 };
