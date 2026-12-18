@@ -304,6 +304,229 @@ const REVIEW_QUEUE = {
 };
 
 /**
+ * The entity rows the stub starts from. A row with `merged_into` set is another name for that
+ * row, exactly as in core ADR 0025; the list shows roots and folds the rest into `other_names`.
+ *
+ * Invented names only. "Mariana" exists in both spaces on purpose: the list must say which
+ * space each belongs to, and a merge must only ever offer targets from the same one.
+ */
+export const ENTITY_ROWS = [
+  {
+    id: 'en-mariana',
+    space_id: 'space-1',
+    name: 'Mariana',
+    kind: 'person',
+    merged_into: null,
+    claims: ['cl-premise', 'cl-derived'],
+  },
+  {
+    id: 'en-ines-duarte',
+    space_id: 'space-1',
+    name: 'Ines Duarte',
+    kind: 'person',
+    merged_into: null,
+    claims: ['cl-derived'],
+  },
+  {
+    id: 'en-ines',
+    space_id: 'space-1',
+    name: 'Ines',
+    kind: 'person',
+    merged_into: null,
+    claims: ['cl-premise'],
+  },
+  {
+    id: 'en-halcyon',
+    space_id: 'space-1',
+    name: 'Halcyon',
+    kind: 'project',
+    merged_into: null,
+    claims: ['cl-premise'],
+  },
+  {
+    id: 'en-halcyon-alias',
+    space_id: 'space-1',
+    name: 'Project Halcyon',
+    kind: 'project',
+    merged_into: 'en-halcyon',
+    claims: ['cl-derived'],
+  },
+  {
+    id: 'en-porto',
+    space_id: 'space-1',
+    name: 'Porto',
+    kind: 'place',
+    merged_into: null,
+    claims: ['cl-derived'],
+  },
+  {
+    id: 'en-porto-lab',
+    space_id: 'space-1',
+    name: 'Porto Lab',
+    kind: 'place',
+    merged_into: 'en-porto',
+    claims: [],
+  },
+  {
+    id: 'en-mariana-r',
+    space_id: 'space-2',
+    name: 'Mariana',
+    kind: 'person',
+    merged_into: null,
+    claims: ['cl-r-1', 'cl-r-2'],
+  },
+  {
+    id: 'en-lisbon',
+    space_id: 'space-2',
+    name: 'Lisbon',
+    kind: 'place',
+    merged_into: null,
+    claims: ['cl-r-1'],
+  },
+];
+
+/**
+ * A small, stateful Brain Server for entities, running inside the page. It keeps the rules the
+ * interface has to live with rather than answering from a table: a name belongs to one root
+ * (409 with its owner otherwise), a merge needs two roots in one space, a split of the name an
+ * entity is displayed under is refused, and a repeated command id is answered with the first
+ * result instead of being applied twice.
+ *
+ * `window.__ENTITY_LOG__` records every change (applied or replayed). Setting
+ * `window.__DROP_NEXT_RESPONSE__` makes the next change take effect and then fail in transit,
+ * which is the case a retry has to survive.
+ */
+const ENTITY_BACKEND = `
+  (() => {
+    const rows = __ROWS__;
+    const graphClaims = new Set(['cl-premise', 'cl-derived']);
+    const log = [];
+    const replay = new Map();
+    window.__ENTITY_LOG__ = log;
+    // The server's cleanEntityName and entityKey: what the display form and the persistent
+    // key of a name are. The key is set when a row is made and a rename never changes it.
+    const clean = (name) =>
+      name.normalize('NFKC').replace(/\\s+/g, ' ')
+        .replace(/^[\\s"'\u201c\u201d\u2018\u2019\`.,;:!?()[\\]{}-]+|[\\s"'\u201c\u201d\u2018\u2019\`.,;:!?()[\\]{}-]+$/gu, '')
+        .slice(0, 80).trim();
+    const keyOf = (name) =>
+      clean(name).normalize('NFKD').replace(/\\p{M}+/gu, '').toLowerCase()
+        .replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+    rows.forEach((row) => { row.key = keyOf(row.name); });
+    const reply = (status, body) => ({ status, body: JSON.stringify(body) });
+    const problem = (status, title, detail, extra) =>
+      reply(status, Object.assign({ type: 'about:blank', title, status, detail }, extra || {}));
+    const byId = (id) => rows.find((row) => row.id === id);
+    const rootOf = (row) => (row.merged_into ? rootOf(byId(row.merged_into)) : row);
+    const groupOf = (root) => rows.filter((row) => rootOf(row) === root);
+    const owner = (spaceId, key) => {
+      const hit = rows.find((row) => row.space_id === spaceId && row.key === key);
+      return hit ? rootOf(hit) : null;
+    };
+    const claimsOf = (root) => [...new Set(groupOf(root).flatMap((row) => row.claims))];
+    const roots = (spaceIds) =>
+      rows.filter((row) => !row.merged_into && spaceIds.includes(row.space_id));
+
+    const list = (spaceIds) => ({
+      items: roots(spaceIds)
+        .map((root) => ({
+          id: root.id,
+          space_id: root.space_id,
+          name: root.name,
+          kind: root.kind,
+          claim_count: claimsOf(root).length,
+          other_names: groupOf(root)
+            .filter((row) => row !== root)
+            .map((row) => ({ id: row.id, name: row.name })),
+        }))
+        .sort((a, b) => b.claim_count - a.claim_count || a.name.localeCompare(b.name)),
+      truncated: false,
+    });
+
+    const graph = (base) => {
+      const nodes = base.nodes.filter((node) => node.kind !== 'entity');
+      const edges = base.edges.filter((edge) => edge.kind !== 'mentions');
+      for (const root of rows.filter((row) => !row.merged_into && row.space_id === 'space-1')) {
+        const seen = claimsOf(root).filter((id) => graphClaims.has(id));
+        if (seen.length === 0) continue;
+        nodes.push({ id: root.id, kind: 'entity', label: root.name, space_id: 'sp-1', detail: root.kind, at: '2026-12-01T10:00:00Z' });
+        for (const claim of seen) edges.push({ source: claim, target: root.id, kind: 'mentions', detail: null });
+      }
+      return Object.assign({}, base, { nodes, edges });
+    };
+
+    const apply = (op, id, body) => {
+      const row = byId(id);
+      if (!row || row.space_id !== body.space_id) return problem(404, 'Not Found', 'No such entity.');
+      if (op === 'merge') {
+        const target = byId(body.target_id);
+        if (!target || target.space_id !== row.space_id) return problem(404, 'Not Found', 'No such target in this space.');
+        if (row.merged_into || target.merged_into || target === row)
+          return problem(409, 'Conflict', 'Both must be roots, and different.');
+        row.merged_into = target.id;
+        return reply(200, { source_id: row.id, target_id: target.id });
+      }
+      if (op === 'split') {
+        if (!row.merged_into) return problem(409, 'Conflict', 'It is not another name.');
+        const parent = byId(row.merged_into);
+        const subtree = (node) => [node].concat(rows.filter((r) => r.merged_into === node.id).flatMap(subtree));
+        const detached = new Set(subtree(row).map((member) => member.key));
+        const ancestors = (node) => (node ? [node].concat(ancestors(byId(node.merged_into))) : []);
+        // The real rule: some ancestor is displayed under a name whose key lies in the part
+        // being cut off, so the entity would be left showing a name that belongs elsewhere.
+        if (ancestors(parent).some((ancestor) => detached.has(keyOf(ancestor.name))))
+          return problem(409, 'Conflict', 'That name is what the entity is called now. Rename the entity first, then split it.');
+        row.merged_into = null;
+        return reply(200, { entity_id: row.id, former_root_id: parent.id });
+      }
+      if (row.merged_into) return problem(409, 'Conflict', 'It is another name, not a root.');
+      const name = clean(String(body.name || ''));
+      const key = keyOf(name);
+      if (!key) return problem(400, 'Bad Request', 'That name has nothing usable in it.');
+      const holder = owner(row.space_id, key);
+      if (holder && holder !== row)
+        return problem(409, 'Conflict', 'That name already belongs to another entity.', { entity_id: holder.id, entity_name: holder.name });
+      let nameId = holder ? null : 'name-' + (rows.length + 1);
+      if (!holder) rows.push({ id: nameId, space_id: row.space_id, name, key, kind: row.kind, merged_into: row.id, claims: [] });
+      if (op === 'rename') {
+        row.name = name;
+        return reply(200, { entity_id: row.id, name, name_id: nameId });
+      }
+      return reply(200, { entity_id: row.id, name_id: nameId, created: !holder });
+    };
+
+    return {
+      handle(args) {
+        const url = new URL(args.path, 'http://stub');
+        if (args.method === 'GET' && url.pathname === '/v1/entities') {
+          return reply(200, list((url.searchParams.get('space_ids') || '').split(',')));
+        }
+        if (args.method === 'GET' && url.pathname === '/v1/graph') return reply(200, graph(__GRAPH__));
+        const match = url.pathname.match(/^\\/v1\\/entities\\/([^/]+)\\/(merge|split|names|rename)$/);
+        if (args.method !== 'POST' || !match) return null;
+        const op = match[2] === 'names' ? 'name' : match[2];
+        const body = JSON.parse(args.body);
+        const cached = replay.get(body.client_command_id);
+        let result;
+        if (cached) {
+          result = cached;
+          log.push({ op, id: match[1], command: body.client_command_id, applied: false });
+        } else {
+          result = apply(op, match[1], body);
+          if (result.status === 200) replay.set(body.client_command_id, result);
+          log.push({ op, id: match[1], command: body.client_command_id, applied: result.status === 200 });
+        }
+        if (window.__DROP_NEXT_RESPONSE__) {
+          window.__DROP_NEXT_RESPONSE__ = false;
+          return Promise.reject('The network dropped.');
+        }
+        return result;
+      },
+    };
+  })()
+`;
+
+/**
  * Installed with `page.addInitScript`, so it is in place before the bundle boots. Serialised
  * into the page, which is why the fixtures above are inlined into the returned function
  * rather than referenced across the boundary.
@@ -315,13 +538,13 @@ export function stubScript(fixtures: { folders: typeof FOLDERS; changeset: typeo
       const changeset = ${JSON.stringify(fixtures.changeset)};
       const calls = [];
       window.__BRIDGE_CALLS__ = calls;
+      const entities = ${ENTITY_BACKEND.replace('__ROWS__', JSON.stringify(ENTITY_ROWS)).replace('__GRAPH__', JSON.stringify(GRAPH))};
 
       const routes = {
         '/v1/me': ${JSON.stringify(ME)},
         '/v1/missions': ${JSON.stringify(MISSIONS)},
         '/v1/claims/review-queue': ${JSON.stringify(REVIEW_QUEUE)},
         '/v1/audit': { items: [] },
-        '/v1/graph': ${JSON.stringify(GRAPH)},
         '/v1/evidence/audio': ${JSON.stringify({ items: VOICE_NOTES, next_cursor: null })},
         '/v1/evidence/ev-voice-1/audio': ${JSON.stringify(VOICE_DETAIL)},
       };
@@ -339,6 +562,8 @@ export function stubScript(fixtures: { folders: typeof FOLDERS; changeset: typeo
           device_id: '01930000-0000-7000-8000-0000000000ad',
         }),
         brain_request: (args) => {
+          const entityResponse = entities.handle(args);
+          if (entityResponse) return entityResponse;
           // Writes first: the read table is matched by prefix, and a correction's path shares
           // its prefix with the note it corrects.
           if (args.method === 'PATCH' && args.path.endsWith('/transcript')) {

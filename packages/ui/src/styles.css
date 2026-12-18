@@ -1333,6 +1333,115 @@ input[type='radio'] {
 }
 
 /* ---------------------------------------------------------------------------
+   Entities: people, places and projects, and the dialog that changes them
+   --------------------------------------------------------------------------- */
+
+.entities {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.entities__bar {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.entities__filter {
+  width: min(100%, 320px);
+}
+
+/* Always in the page, so a screen reader hears the text change rather than a new element. */
+.entities__notice {
+  min-height: 0;
+  margin-bottom: var(--s3);
+  font-size: 14px;
+  color: var(--cyan-ink);
+}
+
+.entities__notice:empty {
+  margin: 0;
+}
+
+.entity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: var(--rail-width) solid var(--entity);
+  border-radius: var(--radius-lg);
+}
+
+.entity--focus {
+  border-color: var(--cyan);
+  border-left-color: var(--cyan);
+}
+
+.entity__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.entity__head h3 {
+  font-size: 17px;
+  margin-right: var(--s2);
+  overflow-wrap: anywhere;
+}
+
+.entity__names {
+  list-style: none;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.entity__names li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  overflow-wrap: anywhere;
+}
+
+.entity__names .error {
+  flex-basis: 100%;
+}
+
+.entities__conflict {
+  border: 1px solid var(--gold);
+  background: var(--gold-wash);
+  color: var(--gold-ink);
+  border-radius: var(--radius);
+  padding: var(--s3) var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  font-size: 14px;
+}
+
+.modal {
+  width: min(520px, calc(100vw - var(--s5)));
+  max-height: calc(100vh - var(--s5));
+  padding: var(--s5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-raised);
+  overflow-wrap: anywhere;
+}
+
+.modal::backdrop {
+  background: rgb(11 22 56 / 0.55);
+}
+
+/* ---------------------------------------------------------------------------
    The note list
    --------------------------------------------------------------------------- */
 

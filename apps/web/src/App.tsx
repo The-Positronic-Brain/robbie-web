@@ -2,6 +2,7 @@ import { NavLink, Route, Routes } from 'react-router-dom';
 import {
   Attention,
   Audit,
+  Entities,
   Graph,
   ErrorNote,
   Loading,
@@ -61,6 +62,7 @@ function Shell() {
             <Route path="/search" element={<Search />} />
             <Route path="/inbox" element={<Attention />} />
             <Route path="/graph" element={<Graph />} />
+            <Route path="/entities" element={<Entities />} />
             <Route path="/audit" element={<Audit />} />
           </Routes>
         )}
@@ -107,6 +109,9 @@ function Sidebar() {
         </NavLink>
         <NavLink to="/graph" className={link}>
           Graph
+        </NavLink>
+        <NavLink to="/entities" className={link}>
+          Entities
         </NavLink>
         <NavLink to="/audit" className={link}>
           Audit

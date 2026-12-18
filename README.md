@@ -4,11 +4,11 @@ The web workspace and the desktop app for [Robbie](https://github.com/The-Positr
 a self-hostable second brain. Both are clients of your own **Brain Server**; neither holds data
 the server does not.
 
-| Path           | What                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------------- |
-| `apps/web`     | The browser workspace: missions, review queue, search, graph, audit, voice and text notes |
-| `apps/desktop` | A [Tauri](https://tauri.app) app: the same workspace plus a bridge to this computer       |
-| `packages/ui`  | `@robbie-brain/ui`, the shared surface: standing, the rail, the views (not published)     |
+| Path           | What                                                                                                |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `apps/web`     | The browser workspace: missions, review queue, search, graph, entities, audit, voice and text notes |
+| `apps/desktop` | A [Tauri](https://tauri.app) app: the same workspace plus a bridge to this computer                 |
+| `packages/ui`  | `@robbie-brain/ui`, the shared surface: standing, the rail, the views (not published)               |
 
 ## How it relates to the core
 
@@ -34,9 +34,21 @@ pnpm dev:desktop        # a Tauri window (needs the Rust toolchain; see apps/des
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck
 pnpm build
-pnpm --filter @robbie-brain/desktop test:e2e     # 22 interface tests against the production bundle
+pnpm --filter @robbie-brain/desktop test:e2e     # 49 interface tests against the production bundle
 pnpm test:desktop                                # the Rust bridge tests plus the interface tests
 ```
+
+## Entities
+
+**Entities** (`/entities`, next to Graph) lists the people, places, projects and organisations
+that your claims name, with their kind, how many claims mention them and their other names,
+and a filter over all of those names. Each can be renamed, given another name, merged into
+another entity of the same space (after a confirmation that says which name stays), or have one
+of its other names separated again. When a rename or a new name collides with an existing
+entity, the server's 409 turns into an offer to merge the two instead of a dead end. Selecting
+an entity in the Graph links straight to it. Every change is reversible and is sent with one
+command id per action, reused if the same action is retried. The interface tests run it against
+a stateful stub of these endpoints.
 
 The web end-to-end suite skips itself without a live Brain Server; CI runs the build and the
 desktop suite.

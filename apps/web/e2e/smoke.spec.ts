@@ -101,6 +101,18 @@ test('voice notes offer a recorder and say a note is saved before it is transcri
   await expect(speakers).not.toBeChecked();
 });
 
+test('entities are listed with a way to filter them', async ({ page }) => {
+  await signIn(page);
+  await nav(page)
+    .getByRole('link', { name: /entities/i })
+    .click();
+  await expect(page.getByRole('heading', { name: 'People, places and projects' })).toBeVisible();
+  // A brain with no notes yet shows the empty state instead of the list and its filter.
+  const filter = page.getByLabel('Filter by name');
+  const empty = page.getByRole('heading', { name: 'No names yet' });
+  await expect(filter.or(empty).first()).toBeVisible();
+});
+
 test('the audit trail is reachable and describes itself as append-only', async ({ page }) => {
   await signIn(page);
   await nav(page).getByRole('link', { name: /audit/i }).click();

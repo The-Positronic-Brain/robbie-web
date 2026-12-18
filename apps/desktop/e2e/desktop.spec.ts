@@ -360,3 +360,596 @@ test('a person named by two claims joins them', async ({ page }) => {
     panel.getByRole('button', { name: 'Hiring must finish by February.' }),
   ).toBeVisible();
 });
+
+/**
+ * People, places and projects (core ADR 0025).
+ *
+ * The stub behind these is stateful: it applies renames, names, merges and splits, enforces
+ * the 409s the real server does, and answers a repeated command id with the first result.
+ * That is what lets these check outcomes (the list and the graph after a change) and not only
+ * that a request went out.
+ */
+interface EntityLogEntry {
+  op: string;
+  id: string;
+  command: string;
+  applied: boolean;
+}
+
+const entityLog = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __ENTITY_LOG__: EntityLogEntry[] }).__ENTITY_LOG__);
+
+/** An entity's card, found by its name and the space it lives in (names repeat across spaces). */
+const entityRow = (page: Page, name: string, space = 'Engineering') =>
+  page
+    .locator('.entity')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) })
+    .filter({ hasText: `Space: ${space}` });
+
+test('the list shows each entity with its kind, claims, other names and space', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await expect(page.getByRole('heading', { name: 'People, places and projects' })).toBeVisible();
+
+  const mariana = entityRow(page, 'Mariana');
+  await expect(mariana).toContainText('Person');
+  await expect(mariana).toContainText('2 claims');
+  await expect(mariana).toContainText('No other names.');
+
+  const halcyon = entityRow(page, 'Halcyon');
+  await expect(halcyon).toContainText('Project');
+  await expect(halcyon.getByText('Project Halcyon')).toBeVisible();
+
+  // The same name in two spaces is two entities, and the list says which is which.
+  await expect(page.getByRole('heading', { name: 'Mariana', exact: true })).toHaveCount(2);
+  await expect(entityRow(page, 'Mariana', 'Research')).toBeVisible();
+});
+
+test('the filter looks at names and other names, and says what it found', async ({ page }) => {
+  await page.goto('/#/entities');
+  const filter = page.getByLabel('Filter by name');
+
+  await filter.fill('project halcyon');
+  await expect(page.locator('.entity')).toHaveCount(1);
+  await expect(entityRow(page, 'Halcyon')).toBeVisible();
+  await expect(page.getByText('1 of 7 entities match “project halcyon”.')).toBeVisible();
+
+  await filter.fill('INES');
+  await expect(page.locator('.entity')).toHaveCount(2);
+
+  await filter.fill('zzz');
+  await expect(page.getByRole('heading', { name: 'Nothing matches' })).toBeVisible();
+});
+
+test('a list that cannot be read says so, and one that is cut short says that', async ({
+  page,
+}) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.path.startsWith('/v1/entities')) {
+        return Promise.resolve({ status: 500, body: JSON.stringify({ title: 'Boom', status: 500, detail: 'The entity index is unavailable.' }) });
+      }
+      return original(command, args);
+    };
+  `);
+  await page.goto('/#/entities');
+  await expect(page.getByRole('alert')).toContainText('The entity index is unavailable.');
+});
+
+test('an empty list invites the next step', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.path.startsWith('/v1/entities')) {
+        return Promise.resolve({ status: 200, body: JSON.stringify({ items: [], truncated: false }) });
+      }
+      return original(command, args);
+    };
+  `);
+  await page.goto('/#/entities');
+  await expect(page.getByRole('heading', { name: 'No names yet' })).toBeVisible();
+});
+
+test('a truncated list says what is missing', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await original(command, args);
+      if (command === 'brain_request' && args.path.startsWith('/v1/entities?')) {
+        return { status: 200, body: JSON.stringify({ ...JSON.parse(result.body), truncated: true }) };
+      }
+      return result;
+    };
+  `);
+  await page.goto('/#/entities');
+  await expect(page.getByText(/the rest are not listed here/i)).toBeVisible();
+});
+
+test('renaming changes the name, announces it and returns focus to the button', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Rename “Mariana”' });
+  await expect(dialog.getByLabel('New name')).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Rename' })).toBeDisabled();
+  await dialog.getByLabel('New name').fill('Mariana Costa');
+  await dialog.getByRole('button', { name: 'Rename' }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('status').first()).toHaveText('Renamed to “Mariana Costa”.');
+  await expect(entityRow(page, 'Mariana Costa')).toBeVisible();
+  await expect(
+    entityRow(page, 'Mariana Costa').getByRole('button', { name: 'Rename “Mariana Costa”' }),
+  ).toBeFocused();
+});
+
+test('Escape closes the dialog without changing anything', async ({ page }) => {
+  await page.goto('/#/entities');
+  const opener = entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' });
+  await opener.click();
+  await page.keyboard.press('Escape');
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(await entityLog(page)).toEqual([]);
+});
+
+test('a name is only ever shown as text', async ({ page }) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+  const markup = '<img src=x onerror="document.title=\'pwned\'"> Mariana';
+  await page.getByLabel('New name').fill(markup);
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
+
+  await expect(page.getByRole('heading', { name: markup, exact: true })).toBeVisible();
+  await expect(page.locator('.entity img')).toHaveCount(0);
+  expect(await page.title()).not.toBe('pwned');
+});
+
+test('adding another name lists it, and adding one already held says nothing changed', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  const halcyon = entityRow(page, 'Halcyon');
+  await halcyon.getByRole('button', { name: 'Add another name to “Halcyon”' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Halcyon Labs');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add name' }).click();
+
+  await expect(page.getByRole('status').first()).toHaveText(
+    '“Halcyon Labs” is now another name for “Halcyon”.',
+  );
+  await expect(halcyon.getByText('Halcyon Labs')).toBeVisible();
+
+  await halcyon.getByRole('button', { name: 'Add another name to “Halcyon”' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('project halcyon');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add name' }).click();
+  await expect(page.getByRole('status').first()).toContainText('nothing changed');
+});
+
+test('a name that belongs to another entity offers the merge, and does nothing until confirmed', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Ines').getByRole('button', { name: 'Rename “Ines”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('Ines Duarte');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+
+  // The 409 names the owner and offers the merge instead of ending in a bare error.
+  await expect(dialog.getByRole('alert')).toContainText('“Ines Duarte” already belongs to');
+  expect(await entityLog(page)).toEqual([
+    expect.objectContaining({ op: 'rename', applied: false }),
+  ]);
+
+  await dialog.getByRole('button', { name: /review merge into “Ines Duarte”/i }).click();
+  await expect(
+    dialog.getByRole('heading', { name: 'Merge “Ines” into “Ines Duarte”?' }),
+  ).toBeVisible();
+  // Which name stays, and that it can be undone.
+  await expect(dialog).toContainText('“Ines Duarte” stays');
+  await expect(dialog).toContainText('can be undone');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect((await entityLog(page)).filter((entry) => entry.op === 'merge')).toEqual([]);
+  await expect(entityRow(page, 'Ines')).toBeVisible();
+});
+
+test('confirming the merge folds one entity into the other and moves focus on', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Ines').getByRole('button', { name: 'Rename “Ines”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('Ines Duarte');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await dialog.getByRole('button', { name: /review merge/i }).click();
+  await dialog.getByRole('button', { name: 'Merge into “Ines Duarte”' }).click();
+
+  await expect(page.getByRole('status').first()).toHaveText(
+    '“Ines” is now another name for “Ines Duarte”.',
+  );
+  await expect(page.getByRole('heading', { name: 'Ines', exact: true })).toHaveCount(0);
+  const survivor = entityRow(page, 'Ines Duarte');
+  await expect(survivor.getByText('Ines', { exact: true })).toBeVisible();
+  // The row the person was on is gone, so focus lands on the list rather than on the page top.
+  await expect(page.getByRole('heading', { name: /^Entities/ })).toBeFocused();
+});
+
+test('merging by choosing offers only entities of the same space, and can be cancelled', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  const opener = entityRow(page, 'Porto').getByRole('button', {
+    name: 'Merge “Porto” into another entity',
+  });
+  await opener.click();
+  const dialog = page.getByRole('dialog');
+
+  const options = await dialog.getByRole('option').allTextContents();
+  expect(options.some((text) => text.startsWith('Mariana'))).toBe(true);
+  expect(options.some((text) => text.startsWith('Lisbon'))).toBe(false);
+  expect(options.some((text) => text.startsWith('Porto'))).toBe(false);
+
+  await dialog.getByLabel('Merge into').selectOption({ label: 'Halcyon (Project, 2 claims)' });
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog).toContainText('“Halcyon” stays');
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog.getByLabel('Merge into')).toHaveValue('en-halcyon');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(await entityLog(page)).toEqual([]);
+});
+
+test('an entity with nothing in its space to merge into says so', async ({ page }) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Lisbon', 'Research')
+    .getByRole('button', { name: 'Merge “Lisbon” into another entity' })
+    .click();
+  // Only “Mariana” shares its space, so it is offered; nothing from Engineering is.
+  const options = await page.getByRole('dialog').getByRole('option').allTextContents();
+  expect(options.filter((text) => !text.startsWith('Choose'))).toHaveLength(1);
+});
+
+test('separating a name makes it an entity again', async ({ page }) => {
+  await page.goto('/#/entities');
+  const halcyon = entityRow(page, 'Halcyon');
+  await halcyon.getByRole('button', { name: 'Separate “Project Halcyon” from “Halcyon”' }).click();
+
+  await expect(page.getByRole('status').first()).toContainText(
+    '“Project Halcyon” is separate again',
+  );
+  await expect(entityRow(page, 'Project Halcyon')).toBeVisible();
+  await expect(halcyon).toContainText('No other names.');
+  await expect(halcyon.getByRole('heading', { name: 'Halcyon', exact: true })).toBeFocused();
+});
+
+test('a name an entity is shown under cannot be separated, and the page says to rename first', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  const porto = entityRow(page, 'Porto');
+
+  // Porto Lab is already another name of Porto; renaming Porto to it is allowed.
+  await porto.getByRole('button', { name: 'Rename “Porto”' }).click();
+  await page.getByLabel('New name').fill('Porto Lab');
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click();
+
+  const labRow = entityRow(page, 'Porto Lab');
+  await labRow.getByRole('button', { name: /^Separate “Porto Lab”/ }).click();
+  await expect(labRow.getByRole('alert')).toContainText('Rename “Porto Lab” first');
+  expect((await entityLog(page)).filter((entry) => entry.op === 'split')).toEqual([
+    expect.objectContaining({ applied: false }),
+  ]);
+});
+
+test('retrying after a lost response reuses the command id and applies once', async ({ page }) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('Mariana Costa');
+
+  await page.evaluate(() => {
+    (window as unknown as { __DROP_NEXT_RESPONSE__: boolean }).__DROP_NEXT_RESPONSE__ = true;
+  });
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('The network dropped.');
+
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Renamed to “Mariana Costa”.');
+
+  const log = await entityLog(page);
+  expect(log).toHaveLength(2);
+  expect(log[0]?.command).toBe(log[1]?.command);
+  expect(log.map((entry) => entry.applied)).toEqual([true, false]);
+});
+
+test('changing the input after a failure is a new action with a new command id', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('Mariana Costa');
+  await page.evaluate(() => {
+    (window as unknown as { __DROP_NEXT_RESPONSE__: boolean }).__DROP_NEXT_RESPONSE__ = true;
+  });
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+
+  await dialog.getByLabel('New name').fill('Mariana Souza');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Renamed to “Mariana Souza”.');
+
+  const log = await entityLog(page);
+  expect(log).toHaveLength(2);
+  expect(log[0]?.command).not.toBe(log[1]?.command);
+});
+
+test('pressing a button twice sends the change once', async ({ page }) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+  await page.getByLabel('New name').fill('Mariana Costa');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Rename', exact: true })
+    .dblclick({ force: true })
+    .catch(() => undefined);
+
+  await expect(page.getByRole('status').first()).toHaveText('Renamed to “Mariana Costa”.');
+  expect((await entityLog(page)).filter((entry) => entry.applied)).toHaveLength(1);
+});
+
+test('the graph shows the name an entity has after a merge, and leads to the entity', async ({
+  page,
+}) => {
+  await page.goto('/#/graph');
+  const node = (name: string) =>
+    page.getByRole('button', { name: `Person, place or project named: ${name}`, exact: true });
+  await expect(node('Ines')).toBeVisible();
+
+  await node('Mariana').click();
+  await page.getByRole('link', { name: 'Rename, merge or add names' }).click();
+  await expect(page).toHaveURL(/#\/entities\?entity=en-mariana$/);
+  await expect(entityRow(page, 'Mariana')).toContainText('Opened from the graph');
+  await expect(entityRow(page, 'Mariana').getByRole('heading', { name: 'Mariana' })).toBeFocused();
+
+  await entityRow(page, 'Ines')
+    .getByRole('button', { name: 'Merge “Ines” into another entity' })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Merge into').selectOption({ label: 'Ines Duarte (Person, 1 claim)' });
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('button', { name: 'Merge into “Ines Duarte”' }).click();
+  await expect(page.getByRole('status').first()).toContainText('is now another name');
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Graph' }).click();
+  await expect(node('Ines Duarte')).toBeVisible();
+  await expect(node('Ines')).toHaveCount(0);
+  await node('Ines Duarte').click();
+  // Both claims meet at the surviving name.
+  await expect(
+    page.locator('.panel').filter({ hasText: 'Ines Duarte' }).getByText('names this:'),
+  ).toHaveCount(2);
+});
+
+test('the entities page names the buttons and fields a person has to reach by keyboard', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await expect(
+    page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Entities' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Filter by name')).toBeVisible();
+
+  // Every control in a row is a real button with a name that says which entity it acts on.
+  const row = entityRow(page, 'Halcyon');
+  for (const button of await row.getByRole('button').all()) {
+    const name = await button.getAttribute('aria-label');
+    expect(name).toContain('Halcyon');
+  }
+
+  await row.getByRole('button', { name: 'Rename “Halcyon”' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Rename “Halcyon”' })).toBeVisible();
+  // The dialog is modal: tabbing around it never reaches the page behind.
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('Tab');
+  const inside = await page.evaluate(() => document.activeElement?.closest('dialog') !== null);
+  expect(inside).toBe(true);
+});
+
+const dropNextResponse = (page: Page) =>
+  page.evaluate(() => {
+    (window as unknown as { __DROP_NEXT_RESPONSE__: boolean }).__DROP_NEXT_RESPONSE__ = true;
+  });
+
+test('a name given up by a rename still belongs to the entity that had it', async ({ page }) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+  await page.getByLabel('New name').fill('Mariana Costa');
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(entityRow(page, 'Mariana Costa')).toBeVisible();
+
+  // The persistent key of the old name did not move with the display name, so asking for
+  // "Mariana" on another entity collides with the renamed one and offers the merge.
+  await entityRow(page, 'Ines').getByRole('button', { name: 'Rename “Ines”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('mariana');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('already belongs to “Mariana Costa”');
+  await expect(
+    dialog.getByRole('button', { name: 'Review merge into “Mariana Costa”' }),
+  ).toBeVisible();
+});
+
+test('an offered merge disappears when the name is edited', async ({ page }) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Ines').getByRole('button', { name: 'Rename “Ines”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('Ines Duarte');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /review merge/i })).toBeVisible();
+
+  await dialog.getByLabel('New name').fill('Ines Duart');
+  await expect(dialog.getByRole('button', { name: /review merge/i })).toHaveCount(0);
+});
+
+test('a merge the server refuses shows its reason and refreshes the list', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.path.endsWith('/merge')) {
+        return Promise.resolve({ status: 409, body: JSON.stringify({ title: 'Conflict', status: 409, detail: 'Both must be roots, and different.' }) });
+      }
+      return original(command, args);
+    };
+  `);
+  await page.goto('/#/entities');
+  const lists = async () =>
+    (
+      await page.evaluate(
+        () =>
+          (window as unknown as { __BRIDGE_CALLS__: { args: { path?: string } }[] })
+            .__BRIDGE_CALLS__,
+      )
+    ).filter((call) => call.args.path?.startsWith('/v1/entities?')).length;
+  await expect(entityRow(page, 'Ines')).toBeVisible();
+
+  await entityRow(page, 'Ines')
+    .getByRole('button', { name: 'Merge “Ines” into another entity' })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Merge into').selectOption({ label: 'Ines Duarte (Person, 1 claim)' });
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  const before = await lists();
+  await dialog.getByRole('button', { name: 'Merge into “Ines Duarte”' }).click();
+
+  await expect(dialog.getByRole('alert')).toContainText('Both must be roots, and different.');
+  await expect.poll(lists).toBeGreaterThan(before);
+});
+
+test('asking for a name again after another rename is a new request, not a replay', async ({
+  page,
+}) => {
+  await page.goto('/#/entities');
+  await entityRow(page, 'Mariana').getByRole('button', { name: 'Rename “Mariana”' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New name').fill('Mariana Costa');
+  await dropNextResponse(page);
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('The network dropped.');
+
+  // It did take effect, and the list says so while the dialog stays open.
+  await expect(entityRow(page, 'Mariana Costa')).toBeVisible();
+  await dialog.getByLabel('New name').fill('Mariana Souza');
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(entityRow(page, 'Mariana Souza')).toBeVisible();
+
+  await entityRow(page, 'Mariana Souza')
+    .getByRole('button', { name: /^Rename/ })
+    .click();
+  await page.getByLabel('New name').fill('Mariana Costa');
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(entityRow(page, 'Mariana Costa')).toBeVisible();
+
+  const log = await entityLog(page);
+  expect(log.map((entry) => entry.applied)).toEqual([true, true, true]);
+  expect(new Set(log.map((entry) => entry.command)).size).toBe(3);
+});
+
+test('merge, separate, merge again sends three different commands', async ({ page }) => {
+  await page.goto('/#/entities');
+  const merge = async () => {
+    await entityRow(page, 'Ines')
+      .getByRole('button', { name: 'Merge “Ines” into another entity' })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Merge into').selectOption({ label: 'Ines Duarte (Person, 1 claim)' });
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await dialog.getByRole('button', { name: 'Merge into “Ines Duarte”' }).click();
+  };
+
+  await entityRow(page, 'Ines')
+    .getByRole('button', { name: 'Merge “Ines” into another entity' })
+    .click();
+  const first = page.getByRole('dialog');
+  await first.getByLabel('Merge into').selectOption({ label: 'Ines Duarte (Person, 1 claim)' });
+  await first.getByRole('button', { name: 'Continue' }).click();
+  await dropNextResponse(page);
+  await first.getByRole('button', { name: 'Merge into “Ines Duarte”' }).click();
+  // The merge happened but the answer was lost; the refreshed list shows it.
+  await expect(entityRow(page, 'Ines')).toHaveCount(0);
+
+  await entityRow(page, 'Ines Duarte')
+    .getByRole('button', { name: 'Separate “Ines” from “Ines Duarte”' })
+    .click();
+  await expect(entityRow(page, 'Ines')).toBeVisible();
+  await merge();
+  await expect(page.getByRole('status').first()).toContainText('is now another name');
+
+  const log = await entityLog(page);
+  expect(log.map((entry) => `${entry.op}:${entry.applied}`)).toEqual([
+    'merge:true',
+    'split:true',
+    'merge:true',
+  ]);
+  expect(new Set(log.map((entry) => entry.command)).size).toBe(3);
+});
+
+test('an older list response never replaces a newer one', async ({ page }) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    let lists = 0;
+    window.__RELEASE_OLD_LIST__ = null;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await original(command, args);
+      if (command === 'brain_request' && args.path.startsWith('/v1/entities?')) {
+        lists += 1;
+        // The second read is answered late, with what the server held when it was asked.
+        if (lists === 2) await new Promise((resolve) => { window.__RELEASE_OLD_LIST__ = resolve; });
+      }
+      return result;
+    };
+  `);
+  await page.goto('/#/entities');
+  const rename = async (from: string, to: string) => {
+    await entityRow(page, from)
+      .getByRole('button', { name: `Rename “${from}”` })
+      .click();
+    await page.getByLabel('New name').fill(to);
+    await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click();
+  };
+  await rename('Mariana', 'Mariana Costa');
+  await rename('Mariana', 'Mariana Souza');
+  await expect(entityRow(page, 'Mariana Souza')).toBeVisible();
+
+  await page.evaluate(() =>
+    (window as unknown as { __RELEASE_OLD_LIST__: () => void }).__RELEASE_OLD_LIST__(),
+  );
+  await page.waitForTimeout(300);
+  await expect(entityRow(page, 'Mariana Souza')).toBeVisible();
+  await expect(entityRow(page, 'Mariana Costa')).toHaveCount(0);
+});
+
+test('a link to an entity that is not there says so even when the list is empty', async ({
+  page,
+}) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.path.startsWith('/v1/entities')) {
+        return Promise.resolve({ status: 200, body: JSON.stringify({ items: [], truncated: false }) });
+      }
+      return original(command, args);
+    };
+  `);
+  await page.goto('/#/entities?entity=en-gone');
+  await expect(page.getByRole('heading', { name: 'No names yet' })).toBeVisible();
+  await expect(page.getByText(/That entity is not in this list/)).toBeVisible();
+});

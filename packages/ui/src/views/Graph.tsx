@@ -4,6 +4,7 @@ import type { BeliefGraphView } from '@robbie-brain/sdk';
 import { useClient } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
 import { layoutGraph } from '../graph-layout';
+import { ENTITY_KIND } from '../entity-kinds';
 
 type GraphNode = BeliefGraphView['nodes'][number];
 type GraphEdge = BeliefGraphView['edges'][number];
@@ -16,14 +17,6 @@ const NODE_STYLE: Record<GraphNode['kind'], { fill: string; radius: number; name
   evidence: { fill: 'var(--gold)', radius: 6, name: 'Note or file it rests on' },
   mission: { fill: 'var(--navy)', radius: 9, name: 'Mission' },
   entity: { fill: 'var(--entity)', radius: 6, name: 'Person, place or project named' },
-};
-
-/** What an entity is, from its `detail`. */
-const ENTITY_KIND: Record<string, string> = {
-  person: 'Person',
-  organization: 'Organisation',
-  project: 'Project',
-  place: 'Place',
 };
 
 const EDGE_STYLE: Record<GraphEdge['kind'], { stroke: string; dash?: string; name: string }> = {
@@ -51,7 +44,21 @@ export function Graph() {
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
-    client.beliefGraph(spaceIds, 200, { entities: true }).then(setGraph).catch(setError);
+    // Read again every time the view opens, and ignore an answer that arrives after the scope
+    // changed or the view was left: a renamed or merged entity must not come back under its old
+    // name from a slow earlier request.
+    let current = true;
+    client
+      .beliefGraph(spaceIds, 200, { entities: true })
+      .then((next) => {
+        if (current) setGraph(next);
+      })
+      .catch((cause: unknown) => {
+        if (current) setError(cause);
+      });
+    return () => {
+      current = false;
+    };
   }, [client, spaceIds]);
 
   const positions = useMemo(
@@ -204,6 +211,11 @@ export function Graph() {
                 {current.at ? <span>{new Date(current.at).toLocaleString()}</span> : null}
                 {current.kind === 'mission' ? (
                   <Link to={`/missions/${current.id}`}>Open mission</Link>
+                ) : null}
+                {current.kind === 'entity' ? (
+                  <Link to={`/entities?entity=${encodeURIComponent(current.id)}`}>
+                    Rename, merge or add names
+                  </Link>
                 ) : null}
               </div>
               {neighbours.length === 0 ? (
