@@ -37,6 +37,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm test
 
   web:
     name: Web build and smoke tests

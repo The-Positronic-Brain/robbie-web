@@ -12,6 +12,7 @@
   "scripts": {
     "typecheck": "pnpm -r exec tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
+    "test": "pnpm --filter @robbie-brain/ui test",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

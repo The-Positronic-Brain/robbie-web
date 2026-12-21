@@ -38,6 +38,23 @@ pnpm --filter @robbie-brain/desktop test:e2e     # 55 interface tests against th
 pnpm test:desktop                                # the Rust bridge tests plus the interface tests
 ```
 
+## Graph
+
+**Graph** (`/graph`) draws what is believed now: accepted claims, the notes they rest on, their
+missions and the people, places and projects they name. It opens on a small map (the busiest
+missions and entities with their best-connected neighbours, or the whole graph when it is
+small) and opens up point by point: a `+N` badge on a point counts the neighbours it is keeping
+back, a click on it opens them, a double-click focuses on a point and its neighbourhood, and the
+breadcrumb goes back. Points differ by shape and lucide icon as well as colour (claim, note or
+file, mission, and person, organisation, project or place); a claim's standing is an outline
+(solid held, warning ring in doubt, double red ring contested, dashed proposed, faded
+withdrawn); each kind of line has its own dash pattern and arrowhead, and contradictions are
+thick, red and carry crossed swords. Search, filter chips, a legend, a side panel with the
+evidence and the review actions, zoom controls, keyboard navigation and a text list of every
+point are all there so the picture is never the only way in. It is one canvas renderer in
+`packages/ui/src/graph`, shared by the web and desktop apps; its pure logic (encoding,
+filters, expansion, search, layout) is covered by `pnpm test`.
+
 ## Entities
 
 **Entities** (`/entities`, next to Graph) lists the people, places, projects and organisations

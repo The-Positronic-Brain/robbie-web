@@ -329,36 +329,88 @@ test('citing a line proposes a claim that points at the seconds it came from', a
   expect(body.mission_id).toBeTruthy();
 });
 
+/** The side panel for the selected point; its list of connections is the text version of the picture. */
+const selectedPanel = (page: Page) => page.getByRole('complementary', { name: 'Selected point' });
+
+/** Every point on screen is also a button in a list, so the drawing is never the only way in. */
+async function pickFromList(page: Page, name: string) {
+  await page.getByText(/Browse the \d+ points shown as a list/).click();
+  await page.getByRole('button', { name, exact: true }).click();
+}
+
 test('the belief graph can be read without the picture', async ({ page }) => {
   await page.goto('/#/graph');
 
   // Every point is a control named by what it is, and selecting one lists its connections as
   // text: the drawing is never the only way to read the graph.
-  await page
-    .getByRole('button', { name: 'Claim you accepted: Hiring must finish by February.' })
-    .click();
-  const panel = page.locator('.panel').filter({ hasText: 'Hiring must finish by February.' });
+  await pickFromList(page, 'Claim: Hiring must finish by February.');
+  const panel = selectedPanel(page);
+  await expect(panel.getByText('Hiring must finish by February.').first()).toBeVisible();
   await expect(panel.getByText('rests on')).toBeVisible();
   // Evidence against a claim is named as such, never drawn as support.
   await expect(panel.getByText('counts against this:')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Supplier email' })).toBeVisible();
   await panel.getByRole('button', { name: 'The launch is in March.' }).click();
 
-  const premise = page.locator('.panel').filter({ hasText: 'The launch is in March.' });
+  const premise = selectedPanel(page);
+  await expect(premise.getByText('The launch is in March.').first()).toBeVisible();
   await expect(premise.getByRole('button', { name: 'Planning note' })).toBeVisible();
 });
 
 test('a person named by two claims joins them', async ({ page }) => {
   await page.goto('/#/graph');
 
-  await page.getByRole('button', { name: 'Person, place or project named: Mariana' }).click();
-  const panel = page.locator('.panel').filter({ hasText: 'Mariana' });
+  await pickFromList(page, 'Person: Mariana');
+  const panel = selectedPanel(page);
   await expect(panel.getByRole('heading', { name: 'Person' })).toBeVisible();
   await expect(panel.getByText('names this:')).toHaveCount(2);
   await expect(panel.getByRole('button', { name: 'The launch is in March.' })).toBeVisible();
   await expect(
     panel.getByRole('button', { name: 'Hiring must finish by February.' }),
   ).toBeVisible();
+});
+
+test('the graph is drawn, searchable, filterable and keyboard-driven', async ({ page }) => {
+  await page.goto('/#/graph');
+
+  const canvas = page.locator('.graph-canvas canvas');
+  await expect(canvas).toBeVisible();
+  // Something was actually painted (not a blank surface).
+  const painted = await canvas.evaluate((el: HTMLCanvasElement) => {
+    const data = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
+    const first = [data[0], data[1], data[2]].join();
+    for (let i = 0; i < data.length; i += 4 * 37)
+      if ([data[i], data[i + 1], data[i + 2]].join() !== first) return true;
+    return false;
+  });
+  expect(painted).toBe(true);
+
+  // Search finds a point and selects it.
+  await page.getByLabel('Find a point in the graph').fill('mariana');
+  await page.getByRole('option', { name: /Mariana/ }).click();
+  await expect(selectedPanel(page).getByRole('heading', { name: 'Person' })).toBeVisible();
+
+  // Escape clears the selection; arrow keys start one again.
+  await page.locator('.graph-canvas').focus();
+  await page.keyboard.press('Escape');
+  await expect(selectedPanel(page)).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(selectedPanel(page)).toBeVisible();
+
+  // A filter chip hides a kind of point, and says so on the chip.
+  const chip = page.getByRole('button', { name: /^Note or file/ });
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText(/\d+ of \d+ points/)).toContainText('7 of 7 points');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByText(/\d+ of \d+ points/)).toContainText('9 of 9 points');
+
+  // The legend explains the encoding, and the zoom controls are named.
+  await page.getByRole('button', { name: /Legend/ }).click();
+  await expect(page.getByRole('region', { name: 'Legend' })).toContainText('Contested');
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fit to screen' })).toBeVisible();
 });
 
 /**
@@ -710,12 +762,13 @@ test('the graph shows the name an entity has after a merge, and leads to the ent
   page,
 }) => {
   await page.goto('/#/graph');
-  const node = (name: string) =>
-    page.getByRole('button', { name: `Person, place or project named: ${name}`, exact: true });
+  // Every point on screen is also a button in the list under the picture.
+  const node = (name: string) => page.getByRole('button', { name: `Person: ${name}`, exact: true });
+  await page.locator('.graph-list summary').click();
   await expect(node('Ines')).toBeVisible();
 
   await node('Mariana').click();
-  await page.getByRole('link', { name: 'Rename, merge or add names' }).click();
+  await selectedPanel(page).getByRole('link', { name: 'Rename, merge or add names' }).click();
   await expect(page).toHaveURL(/#\/entities\?entity=en-mariana$/);
   await expect(entityRow(page, 'Mariana')).toContainText('Opened from the graph');
   await expect(entityRow(page, 'Mariana').getByRole('heading', { name: 'Mariana' })).toBeFocused();
@@ -730,13 +783,12 @@ test('the graph shows the name an entity has after a merge, and leads to the ent
   await expect(page.getByRole('status').first()).toContainText('is now another name');
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Graph' }).click();
+  await page.locator('.graph-list summary').click();
   await expect(node('Ines Duarte')).toBeVisible();
   await expect(node('Ines')).toHaveCount(0);
   await node('Ines Duarte').click();
   // Both claims meet at the surviving name.
-  await expect(
-    page.locator('.panel').filter({ hasText: 'Ines Duarte' }).getByText('names this:'),
-  ).toHaveCount(2);
+  await expect(selectedPanel(page).getByText('names this:')).toHaveCount(2);
 });
 
 test('the entities page names the buttons and fields a person has to reach by keyboard', async ({

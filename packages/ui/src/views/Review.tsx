@@ -98,7 +98,7 @@ export function Review() {
   );
 }
 
-function ReviewActions({ claim, onDone }: { claim: ReviewQueueClaim; onDone: () => void }) {
+export function ReviewActions({ claim, onDone }: { claim: ReviewQueueClaim; onDone: () => void }) {
   const { client } = useClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
