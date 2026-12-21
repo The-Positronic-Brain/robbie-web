@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, ErrorNote, Loading, useSession } from '@robbie-brain/ui';
+import { Empty, ErrorNote, Loading, useSession, Glyph, NAV_ICON } from '@robbie-brain/ui';
 import { bridge, CANCELLED, type BridgeFacts, type Folder, type Grants } from '../lib/bridge';
 
 /**
@@ -49,9 +49,11 @@ export function BridgeView() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">This computer</p>
-          <h1>Authorised folders</h1>
+        <div className="page-head__title">
+          <Glyph shape="circle" tone="muted" icon={NAV_ICON.folders} size={44} />
+          <div>
+            <h1>Authorised folders</h1>
+          </div>
         </div>
         <button className="btn btn--primary" onClick={() => void authorise()}>
           Authorise a folder…

@@ -22,7 +22,21 @@ export { standingOf, STANDING_LABEL, STANDING_HELP } from './standing';
 export type { Standing, StandingInput } from './standing';
 
 export { Claim } from './components/Claim';
-export { Panel, Empty, ErrorNote, Loading, MissionState, Revision } from './components/Bits';
+export {
+  Panel,
+  Empty,
+  ErrorNote,
+  Loading,
+  Connecting,
+  MissionState,
+  Revision,
+} from './components/Bits';
+export { Glyph, BrandMark, SHAPE_PATH } from './components/Glyph';
+export type { GlyphShape, GlyphOutline, GlyphTone } from './components/Glyph';
+export { NavItem, NAV_ICON } from './components/Nav';
+
+export { Home, CaptureDock } from './views/Home';
+export { Questions } from './views/Questions';
 
 export { Missions } from './views/Missions';
 export { Mission } from './views/Mission';

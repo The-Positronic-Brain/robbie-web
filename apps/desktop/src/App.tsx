@@ -1,19 +1,25 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import {
+  Attention,
   Audit,
+  BrandMark,
   Entities,
   Graph,
   ErrorNote,
-  Loading,
+  Home,
+  Connecting,
   Mission,
   Missions,
+  NavItem,
   Notes,
+  Questions,
   Review,
   Search,
   SessionProvider,
   VoiceNotes,
   useReviewCount,
   useSession,
+  useUnreadCount,
 } from '@robbie-brain/ui';
 import { desktopSessionAdapter } from './lib/desktop-session';
 import { Connect } from './views/Connect';
@@ -51,10 +57,13 @@ function Shell() {
       <Sidebar />
       <main className="main">
         {status === 'loading' || !me ? (
-          <Loading rows={5} />
+          <Connecting />
         ) : (
           <Routes>
-            <Route path="/" element={<Missions />} />
+            <Route path="/" element={<Home />} />
+            <Route path="/missions" element={<Missions />} />
+            <Route path="/questions" element={<Questions />} />
+            <Route path="/inbox" element={<Attention />} />
             <Route path="/missions/:missionId" element={<Mission />} />
             <Route path="/review" element={<Review />} />
             <Route path="/voice" element={<VoiceNotes />} />
@@ -83,11 +92,12 @@ function Shell() {
 function Sidebar() {
   const { me, signOut } = useSession();
   const pending = useReviewCount();
+  const unread = useUnreadCount();
 
   return (
     <nav className="sidebar" aria-label="Main">
       <div className="sidebar__brand">
-        <img src="/logo.svg" alt="" />
+        <BrandMark size={32} />
         <div>
           <div className="sidebar__wordmark">Robbie</div>
           <div className="sidebar__tagline">Positronic Brain</div>
@@ -96,45 +106,27 @@ function Sidebar() {
 
       <p className="zone">The brain</p>
       <div className="nav">
-        <NavLink to="/" end className={link}>
-          Missions
-        </NavLink>
-        <NavLink to="/review" className={link}>
-          <span>Review</span>
-          {pending ? <span className="nav__count">{pending}</span> : null}
-        </NavLink>
-        <NavLink to="/voice" className={link}>
-          Voice notes
-        </NavLink>
-        <NavLink to="/notes" className={link}>
-          Text notes
-        </NavLink>
-        <NavLink to="/search" className={link}>
-          Search
-        </NavLink>
-        <NavLink to="/graph" className={link}>
-          Graph
-        </NavLink>
-        <NavLink to="/entities" className={link}>
-          Entities
-        </NavLink>
-        <NavLink to="/audit" className={link}>
-          Audit
-        </NavLink>
+        <NavItem to="/" end icon="home" label="Home" />
+        <NavItem to="/review" icon="review" label="Review" count={pending} />
+        <NavItem to="/questions" icon="questions" label="Open questions" />
+        <NavItem to="/missions" icon="missions" label="Missions" />
+        <NavItem to="/inbox" icon="inbox" label="Inbox" count={unread} />
+        <NavItem to="/voice" icon="voice" label="Voice notes" />
+        <NavItem to="/notes" icon="notes" label="Text notes" />
+        <NavItem to="/search" icon="search" label="Search" />
+        <NavItem to="/graph" icon="graph" label="Belief map" />
+        <NavItem to="/entities" icon="entities" label="Entities" />
+        <NavItem to="/audit" icon="audit" label="Audit" />
       </div>
 
       <p className="zone">This computer</p>
       <div className="nav">
-        <NavLink to="/bridge" className={link}>
-          Folders
-        </NavLink>
+        <NavItem to="/bridge" icon="folders" label="Folders" />
       </div>
 
       {me && me.spaces.length > 0 ? (
         <div className="sidebar__scope">
-          <p className="eyebrow" style={{ color: 'var(--on-navy-dim)' }}>
-            Reading from
-          </p>
+          <p className="sidebar__scopetitle">Reading from</p>
           <ul className="sidebar__spaces">
             {me.spaces.map((space) => (
               <li key={space.id}>{space.name}</li>
@@ -144,23 +136,12 @@ function Sidebar() {
       ) : null}
 
       <div className="sidebar__foot">
-        <span>{me?.user.display_name}</span>
-        <span className="mono">{me?.organizations[0]?.name ?? ''}</span>
-        <button
-          className="btn btn--small"
-          onClick={signOut}
-          style={{
-            background: 'transparent',
-            color: 'inherit',
-            borderColor: 'var(--on-navy-edge)',
-          }}
-        >
+        <span className="sidebar__who">{me?.user.display_name}</span>
+        <span>{me?.organizations[0]?.name ?? ''}</span>
+        <button className="btn btn--small btn--on-navy" onClick={signOut}>
           Disconnect
         </button>
       </div>
     </nav>
   );
 }
-
-const link = ({ isActive }: { isActive: boolean }) =>
-  `nav__link${isActive ? ' nav__link--active' : ''}`;

@@ -22,8 +22,29 @@
   --navy: #0b1638;
   --cyan: #16c7d9;
   --gold: #f4b942;
-  /* People, organisations, projects and places in the belief graph (core ADR 0025). */
-  --entity: #8b5cf6;
+  /*
+   * What is stored, by kind (the shared design language, DESIGN.md in the organisation
+   * profile). Every kind also has a shape and an icon, so none of these is ever the only cue:
+   * claim = rounded square + quote, note = hexagon + file-text/mic, mission = diamond + flag,
+   * entity = circle + user/building/folder/pin/tag. They reach 3:1 on both surfaces, which is
+   * enough for glyphs and large counts; text in a kind's colour uses the `-ink` value.
+   */
+  --kind-claim: #0072b2;
+  --kind-note: #2f7a2f;
+  --kind-mission: #b8860b;
+  --kind-entity: #c06a99;
+  --kind-claim-ink: #005a8c;
+  --kind-note-ink: #276627;
+  --kind-mission-ink: #7a5a07;
+  --kind-entity-ink: #9a4677;
+  /* Kept as an alias: people, organisations, projects and places (core ADR 0025). */
+  --entity: var(--kind-entity);
+
+  /* "Look at this": a claim in doubt. Never a category colour, and never gold, which is kept
+     for what a person confirmed or corrected. */
+  --warning: #c2410c;
+  --warning-wash: #fff1e8;
+  --warning-ink: #9a330a;
   --white: #f7fafc;
   --slate: #53627a;
 
@@ -37,7 +58,8 @@
   --line-strong: #c3cddd;
   --ink: var(--navy);
   --ink-muted: var(--slate);
-  --ink-faint: #8593a8;
+  /* Still 4.5:1 on white and on the sunken surface: it carries small text. */
+  --ink-faint: #627189;
 
   /*
    * Each accent has three values, and which one you reach for depends on the job: the accent
@@ -110,8 +132,12 @@
   --s6: 32px;
   --s7: 48px;
 
-  --radius: 6px;
-  --radius-lg: 10px;
+  --radius: 8px;
+  --radius-lg: 14px;
+  /* Glyph and icon colour on a solid fill of a kind's colour. */
+  --on-kind: #ffffff;
+  /* The interaction colour as a line or icon on the page: cyan itself is too pale on white. */
+  --accent-line: var(--cyan-ink);
 
   /* The rail is the signature element; its width is a token because it appears in several
      components and must stay identical across all of them. */
@@ -153,6 +179,20 @@
     --ink-muted: #a9b4c7;
     --ink-faint: #8c99ae;
 
+    --kind-claim: #3d9be0;
+    --kind-note: #4fb35a;
+    --kind-mission: #c99412;
+    --kind-entity: #d474a8;
+    --kind-claim-ink: #8cc4f0;
+    --kind-note-ink: #8fd497;
+    --kind-mission-ink: #e6c063;
+    --kind-entity-ink: #eaa6cb;
+    --warning: #fb923c;
+    --warning-wash: #3a1d0c;
+    --warning-ink: #fdba74;
+    --on-kind: #06101f;
+    --accent-line: var(--cyan);
+
     --cyan-wash: #0a3f47;
     --cyan-wash-strong: #0e5560;
     --cyan-ink: #b6eef5;
@@ -169,7 +209,7 @@
     --emphasis-ink: #e3e8f0;
     --btn-primary-bg: var(--cyan);
     --btn-primary-bg-hover: var(--cyan-bright);
-    --btn-primary-ink: #00272c;
+    --btn-primary-ink: var(--navy);
 
     --skeleton-base: #101c3c;
     --skeleton-shine: #1b2646;
@@ -269,13 +309,23 @@ select {
 }
 
 .eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--ink-faint);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Read by a screen reader, not drawn. */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .muted {
@@ -321,27 +371,33 @@ select {
 }
 
 .standing--believed::before {
-  background: var(--cyan);
+  background: var(--kind-claim);
 }
 
-/* Gold dashes over the cyan: the claim still holds, and a premise beneath it moved. */
+/* Claim blue broken by warning orange: the claim still holds, and a premise beneath it moved.
+   The same orange as the ring on the map. */
 .standing--flagged::before {
-  background: repeating-linear-gradient(to bottom, var(--cyan) 0 6px, var(--gold) 6px 12px);
-}
-
-.standing--proposed::before {
-  background: transparent;
-  border: 1px solid var(--cyan);
-  border-radius: 2px;
-}
-
-/* Two half-height rails with a gap: the shape of a fork. */
-.standing--contradicted::before {
-  background: linear-gradient(
+  background: repeating-linear-gradient(
     to bottom,
-    var(--gold) 0 calc(50% - 3px),
-    transparent calc(50% - 3px) calc(50% + 3px),
-    var(--gold) calc(50% + 3px) 100%
+    var(--kind-claim) 0 6px,
+    var(--warning) 6px 12px
+  );
+}
+
+/* Hollow and dashed, like a proposed claim on the map: present, not load-bearing. */
+.standing--proposed::before {
+  background: repeating-linear-gradient(to bottom, var(--kind-claim) 0 4px, transparent 4px 8px);
+  opacity: 0.85;
+}
+
+/* Two red rails side by side: the double ring of a contested claim. */
+.standing--contradicted::before {
+  width: calc(var(--rail-width) * 2 + 2px);
+  background: linear-gradient(
+    to right,
+    var(--danger) 0 var(--rail-width),
+    transparent var(--rail-width) calc(var(--rail-width) + 2px),
+    var(--danger) calc(var(--rail-width) + 2px) 100%
   );
 }
 
@@ -364,13 +420,13 @@ select {
  */
 @keyframes rail-flag {
   0% {
-    box-shadow: 0 0 0 0 rgb(244 185 66 / 0.55);
+    box-shadow: 0 0 0 0 rgb(251 146 60 / 0.6);
   }
   60% {
-    box-shadow: 0 0 0 7px rgb(244 185 66 / 0);
+    box-shadow: 0 0 0 7px rgb(251 146 60 / 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgb(244 185 66 / 0);
+    box-shadow: 0 0 0 0 rgb(251 146 60 / 0);
   }
 }
 
@@ -401,10 +457,10 @@ select {
 .sidebar {
   background: var(--navy);
   color: var(--on-navy);
-  padding: var(--s5) var(--s4);
+  padding: var(--s5) var(--s3);
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
+  gap: var(--s2);
   position: sticky;
   top: 0;
   height: 100vh;
@@ -415,6 +471,15 @@ select {
   display: flex;
   align-items: center;
   gap: var(--s3);
+  padding: 0 var(--s2) var(--s4);
+}
+
+/* The sidebar is navy in both schemes, so its mark always uses the dark-surface hues. */
+.sidebar .brandmark {
+  --kind-claim: #3d9be0;
+  --kind-note: #4fb35a;
+  --kind-entity: #d474a8;
+  color: var(--on-navy-edge);
 }
 
 .sidebar__brand img {
@@ -423,8 +488,10 @@ select {
 }
 
 .sidebar__wordmark {
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 750;
+  font-size: 19px;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
 }
 
 .sidebar__tagline {
@@ -444,12 +511,12 @@ select {
 .nav__link {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
+  gap: var(--s3);
+  min-height: 44px;
   padding: var(--s2) var(--s3);
-  border-radius: var(--radius);
+  border-radius: 10px;
   color: var(--on-navy-muted);
-  font-size: 14px;
+  font-size: 14.5px;
   transition:
     background 120ms ease,
     color 120ms ease;
@@ -461,26 +528,57 @@ select {
 }
 
 .nav__link--active {
-  background: rgb(22 199 217 / 0.14);
+  background: rgb(22 199 217 / 0.16);
+  box-shadow: inset 3px 0 0 var(--cyan);
   color: var(--on-navy);
-  font-weight: 500;
+  font-weight: 600;
 }
 
-/* A count that is not zero is the reason to visit the review queue, so it is gold — the
-   colour that means "a person is needed" everywhere else in this product. */
+.nav__label {
+  flex: 1;
+}
+
+.nav__icon {
+  flex: none;
+}
+
+.nav__link--active .nav__icon {
+  color: var(--cyan);
+}
+
+/* A group in the navigation: sentence case, legible on navy (≥ 4.5:1). */
+.zone {
+  margin: var(--s4) 0 2px;
+  padding: 0 var(--s3);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--on-navy-muted);
+}
+
+.sidebar__scopetitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--on-navy-muted);
+}
+
+/* A count that is not zero is the reason to visit, so it is the interaction colour, solid.
+   Not gold: gold is kept for what a person confirmed or corrected. */
 .nav__count {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 1px 6px;
+  font-size: 11.5px;
+  min-width: 22px;
+  text-align: center;
+  padding: 1px 7px;
   border-radius: 20px;
-  background: var(--gold);
+  background: var(--cyan);
   color: var(--navy);
-  font-weight: 500;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar__scope {
   border-top: 1px solid var(--on-navy-line);
-  padding-top: var(--s4);
+  margin-top: var(--s4);
+  padding: var(--s4) var(--s3) 0;
 }
 
 .sidebar__spaces {
@@ -507,11 +605,21 @@ select {
 
 .sidebar__foot {
   margin-top: auto;
-  font-size: 12px;
-  color: var(--on-navy-quiet);
+  padding: var(--s4) var(--s3) 0;
+  font-size: 13px;
+  color: var(--on-navy-muted);
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
+  gap: var(--s1);
+}
+
+.sidebar__who {
+  color: var(--on-navy);
+  font-weight: 600;
+}
+
+.sidebar__foot .btn {
+  margin-top: var(--s2);
 }
 
 .main {
@@ -563,8 +671,9 @@ select {
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2) var(--s3);
 }
 
 .row--wrap {
@@ -605,23 +714,25 @@ select {
 .review-note {
   margin-top: var(--s2);
   padding: var(--s2) var(--s3);
-  background: var(--gold-wash);
+  background: var(--warning-wash);
+  border-left: 3px solid var(--warning);
   border-radius: var(--radius);
-  font-size: 13px;
-  color: var(--gold-ink);
+  font-size: 13.5px;
+  color: var(--warning-ink);
 }
 
+/* Contested: two sides, a red double rule between them, the same as the map's double ring. */
 .contradiction {
-  border: 1px solid var(--gold);
-  background: var(--gold-wash);
-  border-radius: var(--radius);
+  border: 1px solid var(--danger-line);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
   padding: var(--s4);
 }
 
 .contradiction__side + .contradiction__side {
   margin-top: var(--s3);
   padding-top: var(--s3);
-  border-top: 1px dashed rgb(244 185 66 / 0.7);
+  border-top: 3px double var(--danger);
 }
 
 /* ---------------------------------------------------------------------------
@@ -631,9 +742,12 @@ select {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   gap: var(--s2);
-  padding: 7px 13px;
-  border-radius: var(--radius);
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--ink);
@@ -655,15 +769,31 @@ select {
   cursor: not-allowed;
 }
 
-.btn--primary {
+.btn--primary,
+.btn--primary:link,
+.btn--primary:visited {
   background: var(--btn-primary-bg);
   border-color: var(--btn-primary-bg);
   color: var(--btn-primary-ink);
+  font-weight: 600;
 }
 
 .btn--primary:hover:not(:disabled) {
   background: var(--btn-primary-bg-hover);
   border-color: var(--btn-primary-bg-hover);
+  color: var(--btn-primary-ink);
+}
+
+/* On the navy sidebar, in both schemes. */
+.btn--on-navy {
+  background: transparent;
+  color: var(--on-navy);
+  border-color: var(--on-navy-edge);
+}
+
+.btn--on-navy:hover:not(:disabled) {
+  background: var(--on-navy-hover);
+  border-color: var(--on-navy-muted);
 }
 
 .btn--danger {
@@ -677,19 +807,40 @@ select {
 }
 
 .btn--small {
-  padding: 4px 9px;
-  font-size: 12.5px;
+  position: relative;
+  min-height: 36px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+/* Compact to look at, 44px to hit: the target reaches past the drawn edge. */
+.btn--small {
+  position: relative;
+}
+
+.btn--small::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 
 .input,
 .textarea,
 .select {
   width: 100%;
-  padding: 8px 11px;
+  min-height: 44px;
+  padding: 9px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: 10px;
   background: var(--surface);
-  font-size: 14px;
+  font-size: 15px;
+}
+
+.input:focus-visible,
+.textarea:focus-visible,
+.select:focus-visible {
+  outline-offset: 0;
+  border-color: var(--cyan);
 }
 
 .textarea {
@@ -726,21 +877,19 @@ input[type='radio'] {
 }
 
 .field__label {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 20px;
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   border: 1px solid var(--line-strong);
   color: var(--ink-muted);
   white-space: nowrap;
@@ -754,14 +903,27 @@ input[type='radio'] {
 }
 
 .chip--attention {
+  border-color: var(--warning);
+  background: var(--warning-wash);
+  color: var(--warning-ink);
+}
+
+.chip--quiet {
+  border-color: var(--line-strong);
+  color: var(--ink-muted);
+}
+
+/* A person confirmed or corrected this: the one place Memory Gold is spent. */
+.chip--gold {
   border-color: var(--gold);
   background: var(--gold-wash);
   color: var(--gold-ink);
 }
 
-.chip--quiet {
-  border-color: var(--line);
-  color: var(--ink-faint);
+.chip--danger {
+  border-color: var(--danger-line);
+  background: var(--danger-wash);
+  color: var(--danger-ink);
 }
 
 /* ---------------------------------------------------------------------------
@@ -771,7 +933,7 @@ input[type='radio'] {
 /* An empty screen is an invitation to act, not a shrug. */
 .empty {
   border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-lg);
+  border-radius: 20px;
   padding: var(--s6);
   text-align: center;
   color: var(--ink-muted);
@@ -779,7 +941,14 @@ input[type='radio'] {
 
 .empty h3 {
   margin-bottom: var(--s2);
+  font-size: 17px;
   color: var(--ink);
+}
+
+.empty__glyph {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--s3);
 }
 
 .error {
@@ -821,11 +990,10 @@ input[type='radio'] {
 
 .timeline__entry {
   display: grid;
-  grid-template-columns: 70px 1fr;
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: var(--s3);
-  padding: var(--s2) 0;
-  border-left: 1px solid var(--line);
-  padding-left: var(--s4);
+  padding: var(--s2) 0 var(--s2) var(--s4);
+  border-left: 2px solid var(--line);
   margin-left: var(--s2);
   position: relative;
 }
@@ -833,19 +1001,45 @@ input[type='radio'] {
 .timeline__entry::before {
   content: '';
   position: absolute;
-  left: -4px;
+  left: -5px;
   top: 15px;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--surface);
-  border: 1.5px solid var(--line-strong);
+  border: 2px solid var(--line-strong);
 }
 
-/* Corrections and retractions are the events a reader is scanning for. */
-.timeline__entry--pivot::before {
-  border-color: var(--gold);
-  background: var(--gold);
+/*
+ * A timeline whose events are drawn as the map's glyph for what they touched: a claim's
+ * rounded square, a mission's diamond. The line runs behind the glyphs.
+ */
+.timeline--glyphs .timeline__entry {
+  grid-template-columns: 28px minmax(0, 1fr);
+  padding-left: 0;
+  margin-left: 0;
+  border-left: 0;
+}
+
+.timeline--glyphs .timeline__entry::before {
+  left: 13px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--line);
+}
+
+.timeline--glyphs .glyph {
+  margin-top: 2px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+
+.timeline__what {
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------------------
@@ -863,9 +1057,15 @@ input[type='radio'] {
 .signin__card {
   width: min(520px, 100%);
   background: var(--surface);
-  border-radius: var(--radius-lg);
+  border-radius: 24px;
   padding: var(--s6);
   box-shadow: var(--shadow-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  .signin {
+    background: var(--surface-sunken);
+  }
 }
 
 .signin__logo {
@@ -880,7 +1080,11 @@ input[type='radio'] {
 
 @media (max-width: 860px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    min-width: 0;
   }
 
   .sidebar {
@@ -921,13 +1125,25 @@ input[type='radio'] {
     vertical-align: middle;
   }
 
-  .sidebar__foot {
+  .sidebar__foot,
+  .zone {
     display: none;
   }
 
+  .nav__link {
+    min-height: 44px;
+  }
+
   .nav {
+    flex: 1 1 100%;
     flex-direction: row;
     flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .sidebar__scope,
+  .sidebar__tagline {
+    display: none;
   }
 
   .main {
@@ -1069,8 +1285,10 @@ input[type='radio'] {
 
 .note__head {
   width: 100%;
+  min-height: 56px;
   display: flex;
-  gap: var(--s3);
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
   align-items: center;
   padding: var(--s3) var(--s4);
   background: none;
@@ -1082,12 +1300,12 @@ input[type='radio'] {
 }
 
 .note__title {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .note__body {
@@ -1166,7 +1384,6 @@ input[type='radio'] {
   color: var(--gold-ink);
   font-size: 0.6875rem;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   white-space: nowrap;
   cursor: help;
 }
@@ -1198,7 +1415,6 @@ input[type='radio'] {
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-  text-transform: uppercase;
   white-space: nowrap;
   /* The label and the words are adjacent inline spans with no whitespace between them in the
      markup, so without this the transcript reads "VOICE 1Hello?". Set here rather than as a
@@ -1208,16 +1424,16 @@ input[type='radio'] {
 }
 
 .transcript__who--1 {
-  color: var(--cyan);
+  color: var(--cyan-ink);
 }
 .transcript__who--2 {
-  color: var(--gold-ink);
+  color: var(--kind-entity-ink);
 }
 .transcript__who--3 {
   color: var(--ink-muted);
 }
 .transcript__who--4 {
-  color: var(--danger);
+  color: var(--kind-note-ink);
 }
 
 .transcript__text {
@@ -1244,11 +1460,9 @@ input[type='radio'] {
 
 .transcript__heading {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 13.5px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .transcript__hint {
@@ -1315,7 +1529,7 @@ input[type='radio'] {
   margin-top: var(--s2);
   padding: var(--s3);
   border: 1px solid var(--line);
-  border-left: var(--rail-width) solid var(--gold);
+  border-left: var(--rail-width) solid var(--kind-claim);
   border-radius: var(--radius);
   background: var(--surface-sunken);
 }
@@ -1428,9 +1642,9 @@ input[type='radio'] {
 }
 
 .entities__conflict {
-  border: 1px solid var(--gold);
-  background: var(--gold-wash);
-  color: var(--gold-ink);
+  border: 1px solid var(--warning);
+  background: var(--warning-wash);
+  color: var(--warning-ink);
   border-radius: var(--radius);
   padding: var(--s3) var(--s4);
   display: flex;
@@ -1440,6 +1654,8 @@ input[type='radio'] {
 }
 
 .modal {
+  /* Above positioned rows even when React re-inserts it and it drops out of the top layer. */
+  z-index: 10;
   width: min(520px, calc(100vw - var(--s5)));
   max-height: calc(100vh - var(--s5));
   padding: var(--s5);
@@ -1465,11 +1681,9 @@ input[type='radio'] {
 
 .notes__daymark {
   margin: 0 0 var(--s2);
-  font-size: 0.75rem;
+  font-size: 13.5px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .note__when {
@@ -1735,11 +1949,9 @@ input[type='radio'] {
 
 .graph-filters__label {
   flex: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
 }
 
 .graph-filters__sep {
@@ -1908,11 +2120,9 @@ input[type='radio'] {
 
 .graph-legend h3 {
   margin: 0 0 var(--s2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-muted);
 }
 
 .graph-legend ul {
@@ -2023,9 +2233,8 @@ input[type='radio'] {
 
 .graph-detail h3 {
   margin: 0 0 var(--s2);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 650;
   color: var(--ink-muted);
 }
 
@@ -2223,5 +2432,1238 @@ input[type='radio'] {
 
   .graph-stats {
     margin-left: 0;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Glyphs — the map's shapes everywhere else (DESIGN.md: shape + icon + colour)
+   --------------------------------------------------------------------------- */
+
+.glyph {
+  --g: var(--ink-faint);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--g);
+}
+
+.glyph__shape {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.glyph__body {
+  fill: color-mix(in srgb, var(--g) 14%, transparent);
+}
+
+.glyph--filled .glyph__body {
+  fill: var(--g);
+}
+
+.glyph__outline {
+  fill: none;
+  stroke: var(--g);
+  stroke-width: 1.7;
+}
+
+/* Memory Gold: a person confirmed or corrected this. */
+.glyph__ring {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.7;
+}
+
+.glyph__icon {
+  position: relative;
+  color: var(--g);
+}
+
+.glyph--filled .glyph__icon {
+  color: var(--on-kind);
+}
+
+.glyph--claim,
+.need--claim,
+.shortcut--claim {
+  --g: var(--kind-claim);
+}
+.glyph--note,
+.need--note {
+  --g: var(--kind-note);
+}
+.glyph--mission,
+.need--mission {
+  --g: var(--kind-mission);
+}
+.glyph--entity,
+.need--entity,
+.shortcut--entity {
+  --g: var(--kind-entity);
+}
+.glyph--warning,
+.need--warning {
+  --g: var(--warning);
+}
+.glyph--danger,
+.need--danger {
+  --g: var(--danger);
+}
+.glyph--accent,
+.need--accent {
+  --g: var(--accent-line);
+}
+.glyph--muted {
+  --g: var(--ink-faint);
+}
+
+.brandmark {
+  flex: none;
+  color: var(--line-strong);
+}
+
+.brandmark__line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brandmark__note {
+  fill: var(--kind-note);
+}
+.brandmark__claim {
+  fill: var(--kind-claim);
+}
+.brandmark__entity {
+  fill: var(--kind-entity);
+}
+
+/* ---------------------------------------------------------------------------
+   Page heads: the glyph of what the page is about, then its name
+   --------------------------------------------------------------------------- */
+
+.page-head__title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  min-width: 0;
+}
+
+.page-head__title h1 {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.page-head__title .muted,
+.page-head__lede {
+  margin-top: 6px;
+}
+
+.page-head__count {
+  font-size: 15px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  padding-top: var(--s2);
+}
+
+.crumb {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.crumb a {
+  color: var(--accent-line);
+}
+
+.crumb a:hover,
+.home__more:hover,
+.qgroup h2 a:hover {
+  text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------------------
+   Home
+   --------------------------------------------------------------------------- */
+
+.home__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  margin-bottom: var(--s6);
+}
+
+.home__head .brandmark {
+  margin-top: 4px;
+}
+
+.home__headline {
+  font-size: clamp(30px, 3.2vw, 44px);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+
+.home__sub {
+  margin-top: var(--s2);
+  max-width: 60ch;
+  color: var(--ink-muted);
+}
+
+.home__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 40px;
+  align-items: start;
+}
+
+.home__side {
+  position: sticky;
+  top: var(--s6);
+}
+
+.home__section + .home__section {
+  margin-top: 40px;
+}
+
+.home__title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+}
+
+.home__title-row h2 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.home__count {
+  margin-left: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-muted);
+}
+
+.home__more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-line);
+}
+
+/* Needs you */
+
+.needs {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 6px;
+}
+
+.needs__list,
+.loops,
+.missions,
+.strip,
+.spine,
+.spine ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.needs__list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.need {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  min-height: 68px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  color: inherit;
+}
+
+a.need {
+  transition: background 120ms ease;
+}
+
+a.need:hover {
+  background: var(--surface-hover);
+}
+
+.need__count {
+  min-width: 2ch;
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--g);
+}
+
+.need__words {
+  flex: 1;
+  font-size: 17px;
+}
+
+.need__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.need__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.need__detail {
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.need__chev {
+  flex: none;
+  color: var(--ink-faint);
+}
+
+.need--ghost .skeleton {
+  flex: 1;
+}
+
+.needs__retry {
+  margin: 4px 14px 10px;
+}
+
+.home__shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.shortcut {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 64px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--g) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--g) 22%, transparent);
+  color: inherit;
+  transition: border-color 120ms ease;
+}
+
+.shortcut:hover {
+  border-color: var(--g);
+}
+
+.shortcut__icon {
+  flex: none;
+  color: var(--g);
+}
+
+.shortcut__label,
+.shortcut__detail {
+  display: block;
+}
+
+.shortcut__label {
+  font-weight: 650;
+}
+
+.shortcut__detail {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+/* The missions strip */
+
+.strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  /* A fade at the right edge says there is more to scroll to. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  padding: 2px 2px 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.strip > li {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.strip__card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 264px;
+  min-height: 64px;
+  padding: 10px 16px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: inherit;
+  transition: border-color 120ms ease;
+}
+
+a.strip__card:hover {
+  border-color: var(--kind-mission);
+}
+
+.strip__card--blocked {
+  border-color: var(--warning);
+}
+
+.strip__card--new {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: transparent;
+}
+
+.strip__plus {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--cyan-wash);
+  color: var(--accent-line);
+  flex: none;
+}
+
+.strip__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.strip__title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip__meta {
+  font-size: 13px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip__card--blocked .strip__meta {
+  color: var(--warning-ink);
+}
+
+/* The notes spine: one line, one hexagon per note, outline = how far along it is */
+
+.spine {
+  position: relative;
+}
+
+.spine::before {
+  content: '';
+  position: absolute;
+  left: 27px;
+  top: 16px;
+  bottom: 24px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.spine__daymark {
+  position: relative;
+  padding: 14px 0 6px 56px;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--ink-muted);
+}
+
+.spine__daymark::before {
+  content: '';
+  position: absolute;
+  left: 23px;
+  top: 19px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  border: 2px solid var(--line-strong);
+}
+
+.spine__link {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  padding: 8px 12px 8px 0;
+  border-radius: 14px;
+  color: inherit;
+  transition: background 120ms ease;
+}
+
+.spine__link:hover {
+  background: var(--surface);
+}
+
+.spine__node {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.spine__node .glyph {
+  background: var(--surface-sunken);
+  border-radius: 50%;
+}
+
+.spine__link:hover .spine__node .glyph {
+  background: var(--surface);
+}
+
+.spine__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.spine__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.spine__title {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.spine__time,
+.spine__meta {
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spine__time {
+  flex: none;
+}
+
+.spine__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.spine__stage--transcribing {
+  color: var(--kind-claim-ink);
+  font-weight: 600;
+}
+
+.spine__stage--failed,
+.spine__error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.spine__error {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.spine__note--ghost {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  padding: 8px 0;
+}
+
+.tag {
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.tag--gold {
+  border-color: var(--gold);
+  color: var(--gold-ink);
+}
+
+.spine-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s5);
+  border: 1px dashed var(--line-strong);
+  border-radius: 16px;
+}
+
+.spine-empty__title {
+  font-weight: 650;
+  font-size: 16px;
+}
+
+.unreadable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: 14px 16px;
+  border: 1px dashed var(--danger-line);
+  border-radius: 14px;
+  background: var(--danger-wash);
+  color: var(--danger-ink);
+}
+
+/* The capture dock: the one primary action on the home screen */
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: var(--shadow-raised);
+}
+
+.dock__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.dock__title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.dock__space {
+  font-size: 13.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock__voice {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--cyan-wash);
+  transition: background 160ms ease;
+}
+
+.dock__voice--live {
+  background: var(--recording-wash);
+}
+
+.orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cyan);
+  color: var(--navy);
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgb(22 199 217 / 0.35);
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
+}
+
+.orb:hover:not(:disabled) {
+  background: var(--cyan-bright);
+}
+
+.orb:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.orb:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: 50%;
+}
+
+.orb:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.orb--compact {
+  width: 60px;
+  height: 60px;
+}
+
+.orb--live,
+.orb--live:hover:not(:disabled),
+.dock__voice--live .orb,
+.dock__voice--live .orb:hover:not(:disabled) {
+  background: var(--recording);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgb(229 72 77 / 0.35);
+}
+
+/* The level ring: proof the microphone hears something, sized by how loud it is. */
+.orb__ring {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 3px solid var(--recording);
+  opacity: 0;
+  transform: scale(calc(1 + var(--level, 0) * 0.35));
+  transition: transform 80ms linear;
+}
+
+.orb--live .orb__ring,
+.dock__voice--live .orb__ring {
+  opacity: 0.6;
+}
+
+.dock__voicetext {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dock__lead {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.dock__hint {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.dock__clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+
+.dock__rec {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--recording);
+  animation: rec-blink 1.2s steps(2, jump-none) infinite;
+}
+
+@keyframes rec-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.dock__textarea {
+  min-height: 112px;
+}
+
+.dock__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-top: 10px;
+}
+
+.dock__status {
+  font-size: 13.5px;
+  color: var(--kind-note-ink);
+}
+
+.dock__status:empty {
+  display: none;
+}
+
+.dock__write .dock__status,
+.dock__write .error {
+  margin-top: var(--s2);
+}
+
+.dock__novoice {
+  font-size: 13.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb__ring {
+    transform: none;
+    transition: none;
+  }
+  .dock__rec {
+    animation: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .home__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+  }
+
+  .home__side {
+    position: static;
+    order: -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .home__shortcuts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home__head .brandmark {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Missions
+   --------------------------------------------------------------------------- */
+
+.missions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mission-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: inherit;
+  transition: border-color 120ms ease;
+}
+
+.mission-row:hover {
+  border-color: var(--kind-mission);
+}
+
+.mission-row--blocked {
+  border-color: color-mix(in srgb, var(--warning) 60%, var(--line));
+}
+
+.mission-row--done,
+.mission-row--abandoned {
+  background: transparent;
+}
+
+.mission-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mission-row__title {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.mission-row__objective {
+  color: var(--ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mission-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.state-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.state-pill--active {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--kind-mission) 18%, transparent);
+  color: var(--kind-mission-ink);
+}
+
+.state-pill--blocked {
+  border-color: var(--warning);
+  background: var(--warning-wash);
+  color: var(--warning-ink);
+}
+
+.state-pill--review {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--kind-claim) 16%, transparent);
+  color: var(--kind-claim-ink);
+}
+
+.state-pill--draft {
+  border-style: dashed;
+}
+
+.missions__closed {
+  margin-top: var(--s5);
+}
+
+.missions__closed summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.missions__closed .missions {
+  margin-top: var(--s2);
+}
+
+.newmission {
+  margin-bottom: var(--s5);
+  border-color: color-mix(in srgb, var(--kind-mission) 45%, var(--line));
+}
+
+.newmission__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: var(--s4);
+}
+
+/* Where a mission is, and where it can go */
+
+.statebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: var(--s4);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.statebar__now {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.statebar__label {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.statebar--active .statebar__label {
+  color: var(--kind-mission-ink);
+}
+
+.statebar__reason {
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.statebar--blocked {
+  border-color: var(--warning);
+  background: var(--warning-wash);
+}
+
+.statebar--blocked .statebar__label,
+.statebar--blocked .statebar__reason {
+  color: var(--warning-ink);
+}
+
+.statebar__moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.statebar__form {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.statebar .error {
+  flex-basis: 100%;
+}
+
+/* Open questions */
+
+.loops > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.loop {
+  padding: 12px 0;
+}
+
+.loop__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.loop__type {
+  flex: none;
+  margin-top: 1px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  background: color-mix(in srgb, var(--kind-mission) 16%, transparent);
+  color: var(--kind-mission-ink);
+}
+
+.loop__type--risk {
+  background: var(--warning-wash);
+  color: var(--warning-ink);
+}
+
+.loop__type--waiting_on {
+  background: color-mix(in srgb, var(--kind-entity) 16%, transparent);
+  color: var(--kind-entity-ink);
+}
+
+.loop__question {
+  flex: 1;
+  font-size: 15.5px;
+}
+
+.loop__form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: 10px;
+}
+
+.loop__form .input {
+  flex: 1 1 260px;
+  width: auto;
+}
+
+.qgroup__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+}
+
+.qgroup__head h2 {
+  flex: 1;
+  font-size: 18px;
+}
+
+.contradiction__label {
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--danger);
+}
+
+/* A claim's standing in words, with the map's badge where it has one. */
+.standing-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--kind-claim-ink);
+}
+
+.standing-label--flagged {
+  color: var(--warning-ink);
+}
+
+.standing-label--contradicted {
+  color: var(--danger);
+}
+
+.standing-label--proposed {
+  color: var(--ink-muted);
+}
+
+.standing-label--retracted {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+
+.missions__closed summary::-webkit-details-marker {
+  display: none;
+}
+
+.missions__closed summary::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.missions__closed[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.panel__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.timeline__entry > div {
+  min-width: 0;
+}
+
+.apparatus {
+  overflow-wrap: anywhere;
+}
+
+.apparatus .btn {
+  font-family: var(--font-body);
+}
+
+/* A file picker that looks like the rest of the product rather than the browser's own. */
+.filepick {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  color: var(--kind-note-ink);
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.filepick:hover,
+.filepick:focus-within {
+  border-color: var(--kind-note);
+}
+
+.filepick:focus-within {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.filepick--busy {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.filepick__title,
+.filepick__hint {
+  display: block;
+}
+
+.filepick__title {
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.filepick__hint {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.searchbar .input {
+  flex: 1 1 280px;
+  width: auto;
+}
+
+.hit {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.hit__body {
+  min-width: 0;
+}
+
+.connecting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s4);
+  min-height: 60vh;
+  color: var(--ink-muted);
+}
+
+.connecting .brandmark {
+  animation: connecting-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes connecting-breathe {
+  50% {
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connecting .brandmark {
+    animation: none;
   }
 }

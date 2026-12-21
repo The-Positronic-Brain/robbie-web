@@ -16,19 +16,7 @@
    never be unsure which side of that line they are looking at.
    --------------------------------------------------------------------------- */
 
-.zone {
-  margin: var(--s5) 0 var(--s2);
-  padding: 0 var(--s4);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-  color: var(--on-navy-dim);
-}
-
-.zone:first-of-type {
-  margin-top: 0;
-}
+/* `.zone` itself is shared (`@robbie-brain/ui` styles.css); the split is what is the desktop's. */
 
 /* The machine's own name, at the foot of its half of the rail. */
 .machine {

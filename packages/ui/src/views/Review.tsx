@@ -3,6 +3,8 @@ import type { ReviewQueueClaim } from '@robbie-brain/sdk';
 import { useClient } from '../session';
 import { Claim } from '../components/Claim';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
+import { Check, Quote, TriangleAlert } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
 
 /**
  * The review queue (Epic K03).
@@ -41,13 +43,15 @@ export function Review() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Your judgement</p>
-          <h1>Review</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Agents propose; you decide. Nothing here is believed by the system until you accept it,
-            and nothing stops being believed until you say so.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="square" tone="claim" icon={Quote} size={44} filled />
+          <div>
+            <h1>Review</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Agents propose; you decide. Nothing here is believed by the system until you accept
+              it, and nothing stops being believed until you say so.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -56,14 +60,21 @@ export function Review() {
       {claims === null ? (
         <Loading rows={5} />
       ) : claims.length === 0 ? (
-        <Empty title="Nothing waiting on you">
+        <Empty
+          title="Nothing waiting on you"
+          glyph={<Glyph shape="circle" tone="note" icon={Check} size={52} filled />}
+        >
           When an agent proposes a claim, or a correction casts doubt on something already accepted,
           it appears here.
         </Empty>
       ) : (
         <>
           {inDoubt.length > 0 ? (
-            <Panel title="Held, but in doubt" count={inDoubt.length}>
+            <Panel
+              title="Held, but in doubt"
+              count={inDoubt.length}
+              glyph={<Glyph shape="square" tone="warning" icon={TriangleAlert} size={32} />}
+            >
               <p className="muted measure" style={{ marginBottom: 'var(--s4)' }}>
                 These are still in use. A premise beneath each one changed, so they are worth
                 re-reading before anything else relies on them further.
@@ -79,7 +90,11 @@ export function Review() {
           ) : null}
 
           {proposed.length > 0 ? (
-            <Panel title="Proposed" count={proposed.length}>
+            <Panel
+              title="Proposed"
+              count={proposed.length}
+              glyph={<Glyph shape="square" tone="claim" outline="dashed" icon={Quote} size={32} />}
+            >
               <p className="muted measure" style={{ marginBottom: 'var(--s4)' }}>
                 Suggestions. Nothing relies on these yet.
               </p>

@@ -375,15 +375,19 @@ test('the graph is drawn, searchable, filterable and keyboard-driven', async ({ 
 
   const canvas = page.locator('.graph-canvas canvas');
   await expect(canvas).toBeVisible();
-  // Something was actually painted (not a blank surface).
-  const painted = await canvas.evaluate((el: HTMLCanvasElement) => {
-    const data = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
-    const first = [data[0], data[1], data[2]].join();
-    for (let i = 0; i < data.length; i += 4 * 37)
-      if ([data[i], data[i + 1], data[i + 2]].join() !== first) return true;
-    return false;
-  });
-  expect(painted).toBe(true);
+  // Something was actually painted (not a blank surface). The first frame waits for layout,
+  // so this asks until it appears instead of reading the canvas once.
+  await expect
+    .poll(() =>
+      canvas.evaluate((el: HTMLCanvasElement) => {
+        const data = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
+        const first = [data[0], data[1], data[2]].join();
+        for (let i = 0; i < data.length; i += 4 * 37)
+          if ([data[i], data[i + 1], data[i + 2]].join() !== first) return true;
+        return false;
+      }),
+    )
+    .toBe(true);
 
   // Search finds a point and selects it.
   await page.getByLabel('Find a point in the graph').fill('mariana');
@@ -782,7 +786,10 @@ test('the graph shows the name an entity has after a merge, and leads to the ent
   await dialog.getByRole('button', { name: 'Merge into “Ines Duarte”' }).click();
   await expect(page.getByRole('status').first()).toContainText('is now another name');
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Graph' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Belief map' })
+    .click();
   await page.locator('.graph-list summary').click();
   await expect(node('Ines Duarte')).toBeVisible();
   await expect(node('Ines')).toHaveCount(0);
@@ -1107,4 +1114,133 @@ test('a session that can only read is told why finding names is unavailable', as
   await page.goto('/#/entities');
   await expect(page.getByRole('button', { name: 'Find names in older claims' })).toBeDisabled();
   await expect(page.getByText(/needs write access to a space/)).toBeVisible();
+});
+
+// --- Home ---------------------------------------------------------------------------------
+
+test('home says how many things need you and lists them most urgent first', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^\d+ things? needs? you\.$/);
+
+  const needs = page.getByRole('region', { name: 'Needs you' }).getByRole('listitem');
+  // A claim in doubt outranks a proposal, which outranks an open question.
+  await expect(needs.nth(0)).toContainText('claim in doubt');
+  await expect(needs.nth(1)).toContainText(/proposals? to review/);
+  await expect(needs.nth(2)).toContainText('2open questions');
+
+  await needs.nth(2).getByRole('link').click();
+  await expect(page.getByRole('heading', { name: 'Open questions', level: 1 })).toBeVisible();
+  await expect(page.getByText('Does the effect hold below 10 °C?')).toBeVisible();
+});
+
+test('a source home could not read says so instead of showing zero', async ({ page }) => {
+  await page.goto('/');
+  // The stub has no inbox, so its count is unknown, not 0.
+  const inbox = page.getByRole('link', { name: /^Inbox: not checked yet/ });
+  await expect(inbox).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('All caught up.');
+});
+
+test('home shows the notes spine with each note’s state and leads to the note', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const notes = page.getByRole('region', { name: 'Notes' });
+  await expect(notes.getByText('Plating hypothesis')).toBeVisible();
+  await expect(notes.getByText('Transcribing')).toBeVisible();
+  await expect(notes.getByText('2 voices')).toBeVisible();
+
+  await notes.getByRole('link', { name: /Plating hypothesis/ }).click();
+  await expect(page).toHaveURL(/#\/voice\?open=ev-voice-1/);
+  await expect(page.getByRole('button', { name: /Plating hypothesis/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+});
+
+test('a written note is saved from the home dock into a space that can take it', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const dock = page.getByRole('complementary', { name: 'Capture' });
+  // Research is read-only for this session, so it is not offered.
+  await expect(dock.getByRole('option', { name: 'Research' })).toHaveCount(0);
+  await expect(dock.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
+
+  const save = dock.getByRole('button', { name: 'Save note' });
+  await expect(save).toBeDisabled();
+  await dock.getByLabel('Write a note').fill('Plating starts at the anode edge.');
+  await save.click();
+  await expect(dock.getByRole('status').filter({ hasText: 'Saved to Engineering' })).toBeVisible();
+  await expect(dock.getByLabel('Write a note')).toHaveValue('');
+
+  const captures = (await bridgeCalls(page)).filter(
+    (call) => call.command === 'brain_request' && call.args.path === '/v1/captures',
+  );
+  expect(captures).toHaveLength(1);
+  expect(JSON.parse(captures[0]!.args.body ?? '{}')).toMatchObject({
+    space_id: 'space-1',
+    text: 'Plating starts at the anode edge.',
+  });
+});
+
+test('the missions strip leads to a mission and offers a new one', async ({ page }) => {
+  await page.goto('/');
+  const missions = page.getByRole('region', { name: /Missions/ });
+  await expect(missions.getByRole('link', { name: /New mission/ })).toBeVisible();
+  await missions.getByRole('link', { name: /Cell degradation review/ }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Cell degradation review', level: 1 }),
+  ).toBeVisible();
+});
+
+// --- Missions -----------------------------------------------------------------------------
+
+test('creating a mission asks three plain questions and opens the new mission', async ({
+  page,
+}) => {
+  await page.goto('/#/missions');
+  await page.getByRole('button', { name: 'New mission' }).click();
+  const create = page.getByRole('button', { name: 'Create mission' });
+  await expect(create).toBeDisabled();
+  await page.getByLabel('What is it called?').fill('Cell degradation review');
+  await page.getByLabel('What are you trying to do?').fill('Find the cause.');
+  await create.click();
+  await expect(page).toHaveURL(/#\/missions\/mission-1$/);
+});
+
+test('a mission offers only the moves its state allows, and asks why before blocking', async ({
+  page,
+}) => {
+  await page.goto('/#/missions/mission-1');
+  const state = page.getByRole('region', { name: 'Mission state' });
+  await expect(state.getByText('Active', { exact: true })).toBeVisible();
+  await expect(state.getByRole('button', { name: 'Start' })).toHaveCount(0);
+
+  await state.getByRole('button', { name: 'Mark blocked' }).click();
+  const confirm = state.getByRole('button', { name: 'Mark blocked' });
+  await expect(confirm).toBeDisabled();
+  await state.getByRole('textbox').fill('Waiting for the second rig');
+  await confirm.click();
+
+  const moves = (await bridgeCalls(page)).filter(
+    (call) => call.command === 'brain_request' && call.args.path?.endsWith('/transitions'),
+  );
+  expect(moves).toHaveLength(1);
+  expect(JSON.parse(moves[0]!.args.body ?? '{}')).toMatchObject({
+    to_state: 'blocked',
+    reason: 'Waiting for the second rig',
+  });
+});
+
+test('an open question is answered in place', async ({ page }) => {
+  await page.goto('/#/questions');
+  await page.getByRole('button', { name: 'Answer' }).first().click();
+  await page.getByLabel(/Answer to: Does the effect hold/).fill('Yes, down to 5 °C.');
+  await page.getByRole('button', { name: 'Save answer' }).click();
+
+  const answers = (await bridgeCalls(page)).filter(
+    (call) => call.command === 'brain_request' && call.args.path === '/v1/open-loops/loop-1/answer',
+  );
+  expect(answers).toHaveLength(1);
 });

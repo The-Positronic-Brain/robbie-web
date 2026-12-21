@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import type { MissionSnapshot, TimelineEntry } from '@robbie-brain/sdk';
+import {
+  CircleCheck,
+  FileText,
+  Flag,
+  MessageCircleQuestionMark,
+  Quote,
+  type LucideIcon,
+} from 'lucide-react';
 import { useClient } from '../session';
 import { Claim } from '../components/Claim';
-import { Empty, ErrorNote, Loading, MissionState, Panel, Revision } from '../components/Bits';
+import { Empty, ErrorNote, Loading, Panel, Revision } from '../components/Bits';
+import { Glyph, type GlyphShape, type GlyphTone } from '../components/Glyph';
+import { eventWords, missionMoves, missionStateLabel, type MissionMove } from '../home';
 
 const HISTORY_PREVIEW = 6;
 
@@ -36,7 +46,15 @@ export function Mission() {
 
   useEffect(load, [load]);
 
-  if (error) return <ErrorNote error={error} />;
+  if (error && !snapshot)
+    return (
+      <div className="stack">
+        <p className="crumb">
+          <Link to="/missions">Missions</Link>
+        </p>
+        <ErrorNote error={error} />
+      </div>
+    );
   if (!snapshot) return <Loading rows={6} />;
 
   const { mission } = snapshot;
@@ -47,18 +65,32 @@ export function Mission() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Mission</p>
-          <h1>{mission.title}</h1>
-          <p className="measure" style={{ marginTop: 'var(--s2)' }}>
-            {mission.objective}
-          </p>
+        <div className="page-head__title">
+          <Glyph
+            shape="diamond"
+            tone={mission.state === 'blocked' ? 'warning' : 'mission'}
+            outline={mission.state === 'draft' ? 'dashed' : 'solid'}
+            filled={mission.state === 'active'}
+            icon={Flag}
+            size={52}
+          />
+          <div>
+            <p className="crumb">
+              <Link to="/missions">Missions</Link>
+            </p>
+            <h1>{mission.title}</h1>
+            <p className="measure page-head__lede">{mission.objective}</p>
+          </div>
         </div>
-        <div className="row">
-          <Revision value={snapshot.revision} />
-          <MissionState state={mission.state} />
-        </div>
+        <Revision value={snapshot.revision} />
       </div>
+
+      <MissionStateBar
+        missionId={mission.id}
+        state={mission.state}
+        reason={mission.state_reason}
+        onMoved={load}
+      />
 
       {mission.definition_of_done ? (
         <Panel title="What would count as finished">
@@ -93,12 +125,14 @@ export function Mission() {
       ) : null}
 
       {snapshot.open_loops.length > 0 ? (
-        <Panel title="Open loops" count={snapshot.open_loops.length}>
-          <div className="stack--tight stack">
+        <Panel title="Open questions" count={snapshot.open_loops.length}>
+          <ul className="loops">
             {snapshot.open_loops.map((loop) => (
-              <OpenLoop key={loop.id} loop={loop} onAnswered={load} />
+              <li key={loop.id}>
+                <OpenLoop loop={loop} onAnswered={load} />
+              </li>
             ))}
-          </div>
+          </ul>
         </Panel>
       ) : null}
 
@@ -193,7 +227,7 @@ export function Mission() {
         ) : timeline.length === 0 ? (
           <Empty title="Nothing recorded yet" />
         ) : (
-          <div className="timeline">
+          <div className="timeline timeline--glyphs">
             {timeline
               .slice()
               .reverse()
@@ -202,16 +236,26 @@ export function Mission() {
                 // Corrections and retractions are what a reader scans this list for.
                 const pivot =
                   entry.event_type.includes('corrected') || entry.event_type.includes('retracted');
+                const look = EVENT_LOOK[entry.aggregate_type] ?? EVENT_LOOK.mission!;
                 return (
                   <div
                     key={entry.sequence}
                     className={`timeline__entry${pivot ? ' timeline__entry--pivot' : ''}`}
                   >
-                    <span className="mono muted">#{entry.sequence}</span>
+                    <Glyph
+                      shape={look.shape}
+                      tone={look.tone}
+                      icon={look.icon}
+                      size={28}
+                      corrected={pivot}
+                    />
                     <div>
-                      <span className="mono">{entry.event_type}</span>
+                      <span className="timeline__what">{eventWords(entry.event_type)}</span>
                       <div className="apparatus" style={{ marginTop: 0 }}>
                         <span>{new Date(entry.occurred_at).toLocaleString()}</span>
+                        <span className="mono">
+                          #{entry.sequence} {entry.event_type}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -358,7 +402,7 @@ function Contradiction({
   return (
     <div className="contradiction">
       <div className="contradiction__side">
-        <p className="eyebrow">Claim A</p>
+        <p className="contradiction__label">One claim</p>
         <p className="measure">{contradiction.claim_a_statement}</p>
         <button
           className="btn btn--small"
@@ -370,7 +414,7 @@ function Contradiction({
         </button>
       </div>
       <div className="contradiction__side">
-        <p className="eyebrow">Claim B</p>
+        <p className="contradiction__label">The other</p>
         <p className="measure">{contradiction.claim_b_statement}</p>
         <button
           className="btn btn--small"
@@ -399,7 +443,15 @@ function Contradiction({
   );
 }
 
-function OpenLoop({
+const LOOP_TYPE: Record<string, string> = {
+  question: 'Question',
+  waiting_on: 'Waiting on',
+  risk: 'Risk',
+  follow_up: 'Follow-up',
+};
+
+/** One open question, answerable in place. Shared by the mission and the questions list. */
+export function OpenLoop({
   loop,
   onAnswered,
 }: {
@@ -411,26 +463,34 @@ function OpenLoop({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const field = `answer-${loop.id}`;
 
   return (
-    <div>
-      <div className="spread">
-        <p className="measure">{loop.question}</p>
-        <div className="row">
-          <span className="chip chip--quiet">{loop.loop_type}</span>
-          <button className="btn btn--small" onClick={() => setOpen((value) => !value)}>
-            {open ? 'Cancel' : 'Answer'}
+    <div className="loop">
+      <div className="loop__head">
+        <span className={`loop__type loop__type--${loop.loop_type}`}>
+          {LOOP_TYPE[loop.loop_type] ?? loop.loop_type}
+        </span>
+        <p className="loop__question">{loop.question}</p>
+        {!open ? (
+          <button className="btn btn--small" onClick={() => setOpen(true)}>
+            Answer
           </button>
-        </div>
+        ) : null}
       </div>
-      {loop.blocked_on ? <p className="apparatus">waiting on {loop.blocked_on}</p> : null}
+      {loop.blocked_on || loop.due_at ? (
+        <p className="apparatus">
+          {loop.blocked_on ? <span>waiting on {loop.blocked_on}</span> : null}
+          {loop.due_at ? <span>due {new Date(loop.due_at).toLocaleDateString()}</span> : null}
+        </p>
+      ) : null}
       {open ? (
         <form
-          className="row"
-          style={{ marginTop: 'var(--s2)' }}
+          className="loop__form"
           onSubmit={(event) => {
             event.preventDefault();
             setBusy(true);
+            setError(null);
             client
               .answerOpenLoop(loop.id, answer)
               .then(onAnswered)
@@ -438,19 +498,136 @@ function OpenLoop({
               .finally(() => setBusy(false));
           }}
         >
+          <label className="visually-hidden" htmlFor={field}>
+            Answer to: {loop.question}
+          </label>
           <input
+            id={field}
             className="input"
             value={answer}
             onChange={(event) => setAnswer(event.target.value)}
-            placeholder="The answer"
+            placeholder="The answer, in a sentence"
             required
+            autoFocus
           />
-          <button className="btn btn--primary" disabled={busy}>
-            Save
+          <button className="btn btn--primary" disabled={busy || !answer.trim()}>
+            {busy ? 'Saving…' : 'Save answer'}
+          </button>
+          <button type="button" className="btn" onClick={() => setOpen(false)}>
+            Cancel
           </button>
         </form>
       ) : null}
       <ErrorNote error={error} />
     </div>
+  );
+}
+
+/** How each kind of journal event is drawn: the map's glyph for what it happened to. */
+const EVENT_LOOK: Record<string, { shape: GlyphShape; tone: GlyphTone; icon: LucideIcon }> = {
+  mission: { shape: 'diamond', tone: 'mission', icon: Flag },
+  claim: { shape: 'square', tone: 'claim', icon: Quote },
+  evidence: { shape: 'hexagon', tone: 'note', icon: FileText },
+  capture: { shape: 'hexagon', tone: 'note', icon: FileText },
+  open_loop: { shape: 'diamond', tone: 'mission', icon: MessageCircleQuestionMark },
+  decision: { shape: 'circle', tone: 'accent', icon: CircleCheck },
+};
+
+/**
+ * Where the mission is, and where it can go.
+ *
+ * The moves are the server's lifecycle, worded as what a person does ("Mark blocked", not
+ * "transition to blocked"). Blocking, finishing and abandoning ask why, because the reason is
+ * not recoverable from the state later; the timeline keeps it.
+ */
+function MissionStateBar({
+  missionId,
+  state,
+  reason,
+  onMoved,
+}: {
+  missionId: string;
+  state: string;
+  reason: string | null;
+  onMoved: () => void;
+}) {
+  const { client } = useClient();
+  const [pending, setPending] = useState<MissionMove | null>(null);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const moves = missionMoves(state);
+
+  const move = (to: MissionMove, because?: string) => {
+    setBusy(true);
+    setError(null);
+    client
+      .transitionMission(missionId, to.to, because?.trim() || undefined)
+      .then(() => {
+        setPending(null);
+        setWhy('');
+        onMoved();
+      })
+      .catch(setError)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <section className={`statebar statebar--${state}`} aria-label="Mission state">
+      <div className="statebar__now">
+        <span className="statebar__label">{missionStateLabel(state)}</span>
+        {reason ? <span className="statebar__reason">{reason}</span> : null}
+      </div>
+      {pending ? (
+        <form
+          className="statebar__form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            move(pending, why);
+          }}
+        >
+          <label className="field">
+            <span className="field__label">Why? This is kept on the mission’s timeline.</span>
+            <input
+              className="input"
+              value={why}
+              onChange={(event) => setWhy(event.target.value)}
+              required
+              autoFocus
+              placeholder={
+                pending.to === 'blocked'
+                  ? 'What it is waiting for'
+                  : pending.to === 'done'
+                    ? 'What shows it is finished'
+                    : 'Why it stops here'
+              }
+            />
+          </label>
+          <div className="row">
+            <button className="btn btn--primary" disabled={busy || !why.trim()}>
+              {busy ? 'Saving…' : pending.label}
+            </button>
+            <button type="button" className="btn" onClick={() => setPending(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="statebar__moves">
+          {moves.map((m, i) => (
+            <button
+              key={m.to}
+              type="button"
+              className={`btn${i === 0 ? ' btn--primary' : ''}${m.to === 'abandoned' ? ' btn--danger' : ''}`}
+              disabled={busy}
+              onClick={() => (m.reason ? setPending(m) : move(m))}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <ErrorNote error={error} />
+    </section>
   );
 }

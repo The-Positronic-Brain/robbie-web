@@ -1,13 +1,13 @@
 import {
   Building2,
   FileText,
+  Flag,
   FolderKanban,
-  Lightbulb,
   MapPin,
   Mic,
+  Quote,
   Swords,
   Tag,
-  Target,
   TriangleAlert,
   User,
   Zap,
@@ -24,12 +24,13 @@ import {
   type NodeKind,
   type Shape,
 } from './model.ts';
+import { SHAPE_PATH } from '../components/Glyph';
 
 const COMPONENTS: Record<IconName, LucideIcon> = {
-  lightbulb: Lightbulb,
+  quote: Quote,
   'file-text': FileText,
   mic: Mic,
-  target: Target,
+  flag: Flag,
   user: User,
   'building-2': Building2,
   'folder-kanban': FolderKanban,
@@ -45,18 +46,9 @@ export function GraphIcon({ name, size = 16 }: { name: IconName; size?: number }
   return <Icon size={size} strokeWidth={2} aria-hidden="true" focusable="false" />;
 }
 
-/** The outline of a shape in a 0–24 box, for legends and chips. */
+/** The outline of a shape in a 0–24 box: the same paths every other glyph in the product uses. */
 function shapeD(shape: Shape): string {
-  switch (shape) {
-    case 'circle':
-      return 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z';
-    case 'square':
-      return 'M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Z';
-    case 'hexagon':
-      return 'M12 1.5l9.5 5.5v10L12 22.5 2.5 17V7Z';
-    case 'diamond':
-      return 'M12 1l11 11-11 11L1 12Z';
-  }
+  return SHAPE_PATH[shape];
 }
 
 /** A node swatch: the shape in its hue with its icon, drawn the way the canvas draws it. */

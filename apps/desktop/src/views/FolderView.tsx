@@ -112,7 +112,7 @@ export function FolderView() {
     <>
       <div className="page-head">
         <div style={{ minWidth: 0 }}>
-          <p className="eyebrow">
+          <p className="crumb">
             <Link to="/bridge">Authorised folders</Link>
           </p>
           <h1>{folder.label}</h1>

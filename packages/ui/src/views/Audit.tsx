@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { AuditEntry } from '@robbie-brain/sdk';
 import { useClient } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
+import { ScrollText } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
 
 /**
  * The audit trail (§2.4, §19.2).
@@ -24,13 +26,15 @@ export function Audit() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Record</p>
-          <h1>Audit</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Every action, in order, with who took it. Append-only: entries are never edited or
-            removed, and identifiers are recorded rather than content.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="circle" tone="muted" icon={ScrollText} size={44} />
+          <div>
+            <h1>Audit</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Every action, in order, with who took it. Append-only: entries are never edited or
+              removed, and identifiers are recorded rather than content.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -39,7 +43,10 @@ export function Audit() {
       {entries === null ? (
         <Loading rows={6} />
       ) : entries.length === 0 ? (
-        <Empty title="Nothing recorded yet" />
+        <Empty
+          title="Nothing recorded yet"
+          glyph={<Glyph shape="circle" tone="muted" outline="dotted" icon={ScrollText} size={52} />}
+        />
       ) : (
         <Panel title="Recent activity" count={entries.length}>
           <div className="timeline">
@@ -54,7 +61,11 @@ export function Audit() {
                   <div className="apparatus" style={{ marginTop: 0 }}>
                     <span>{entry.resource_type}</span>
                     {entry.outcome !== 'allowed' ? (
-                      <span className="chip chip--attention">{entry.outcome}</span>
+                      <span
+                        className={`chip ${entry.outcome === 'error' ? 'chip--danger' : 'chip--attention'}`}
+                      >
+                        {entry.outcome}
+                      </span>
                     ) : null}
                     <span>{new Date(entry.occurred_at).toLocaleDateString()}</span>
                   </div>

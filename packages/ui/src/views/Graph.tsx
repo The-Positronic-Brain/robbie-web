@@ -5,6 +5,8 @@ import { RotateCcw } from 'lucide-react';
 import { useClient } from '../session';
 import { Empty, ErrorNote, Panel } from '../components/Bits';
 import { GraphExplorer } from '../graph/Explorer';
+import { Share2 } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
 
 /**
  * What the brain believes, drawn (§3.4): accepted claims, the notes they rest on, their
@@ -57,13 +59,15 @@ export function Graph() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Memory</p>
-          <h1>Graph</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            What is believed now and what it rests on. Withdrawn claims are not drawn. Start from
-            the busiest points, open any point to see what it is joined to.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="circle" tone="entity" icon={Share2} size={44} />
+          <div>
+            <h1>Belief map</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              What is believed now and what it rests on. Withdrawn claims are not drawn. Start from
+              the busiest points, open any point to see what it is joined to.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -87,7 +91,10 @@ export function Graph() {
           <p>Reading what you believe…</p>
         </div>
       ) : graph.nodes.length === 0 ? (
-        <Empty title="Nothing believed yet">
+        <Empty
+          title="Nothing believed yet"
+          glyph={<Glyph shape="square" tone="claim" outline="dotted" icon={Share2} size={52} />}
+        >
           Accept a claim in <Link to="/review">Review</Link> and it appears here, joined to the note
           it came from.
         </Empty>

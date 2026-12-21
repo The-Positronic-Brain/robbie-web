@@ -7,6 +7,16 @@ import { useClient, useSession } from '../session';
 import { Empty, ErrorNote, Loading } from '../components/Bits';
 import { ENTITY_KIND } from '../entity-kinds';
 import { newCommandId } from '../command-id';
+import { Building2, FolderKanban, MapPin, Tag, User, Users, type LucideIcon } from 'lucide-react';
+
+/** The map's icon for each kind of entity (DESIGN.md), on the entity's circle. */
+const ENTITY_ICON: Record<string, LucideIcon> = {
+  person: User,
+  organization: Building2,
+  project: FolderKanban,
+  place: MapPin,
+};
+import { Glyph } from '../components/Glyph';
 
 /**
  * The people, places, projects and organisations that claims name (core ADR 0025), and what a
@@ -218,14 +228,16 @@ export function Entities() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Memory</p>
-          <h1>People, places and projects</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Names that your notes mention. Claims that mention the same name meet at one entity.
-            When two names are really one thing, merge them; nothing is lost, and a merge can be
-            undone.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="circle" tone="entity" icon={Users} size={44} filled />
+          <div>
+            <h1>People, places and projects</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Names that your notes mention. Claims that mention the same name meet at one entity.
+              When two names are really one thing, merge them; nothing is lost, and a merge can be
+              undone.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -277,7 +289,10 @@ export function Entities() {
           <Loading rows={5} />
         )
       ) : items.length === 0 ? (
-        <Empty title="No names yet">
+        <Empty
+          title="No names yet"
+          glyph={<Glyph shape="circle" tone="entity" outline="dotted" icon={Users} size={52} />}
+        >
           When a note you capture mentions a person, place or project, it appears here.
         </Empty>
       ) : (
@@ -426,6 +441,13 @@ function EntityRow({
   return (
     <li className={`entity${highlighted ? ' entity--focus' : ''}`}>
       <div className="entity__head">
+        <Glyph
+          shape="circle"
+          tone="entity"
+          icon={ENTITY_ICON[entity.kind] ?? Tag}
+          size={36}
+          filled
+        />
         <h3 id={headingId} tabIndex={-1}>
           {entity.name}
         </h3>

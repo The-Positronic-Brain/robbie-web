@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { MissionListItem } from '@robbie-brain/sdk';
-import { useClient } from '../session';
-import { Empty, ErrorNote, Loading, MissionState, Panel } from '../components/Bits';
+import { Flag, Plus } from 'lucide-react';
+import { useClient, useSession } from '../session';
+import { Empty, ErrorNote, Loading } from '../components/Bits';
+import { Glyph } from '../components/Glyph';
+import { isOpenMission, missionStateLabel } from '../home';
+
+/** Blocked first: it is the one most likely to need a person. Finished ones go last. */
+const ORDER = ['blocked', 'review', 'active', 'draft', 'done', 'abandoned'];
 
 export function Missions() {
   const { client, spaceIds } = useClient();
+  const [params, setParams] = useSearchParams();
   const [missions, setMissions] = useState<MissionListItem[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [creating, setCreating] = useState(false);
+  const creating = params.get('new') === '1';
+  const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true });
 
   const load = () => {
     if (spaceIds.length === 0) {
@@ -23,90 +31,161 @@ export function Missions() {
 
   useEffect(load, [client, spaceIds.join(',')]);
 
+  const sorted = [...(missions ?? [])].sort(
+    (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state),
+  );
+  const open = sorted.filter((m) => isOpenMission(m.state));
+  const closed = sorted.filter((m) => !isOpenMission(m.state));
+
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Workspace</p>
-          <h1>Missions</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            A mission is a unit of continuity: an objective, what would count as finished, and
-            everything believed, decided and left open along the way.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="diamond" tone="mission" icon={Flag} size={44} filled />
+          <div>
+            <h1>Missions</h1>
+            <p className="muted measure">
+              A goal, what would count as finished, and everything believed, decided and left open
+              on the way there.
+            </p>
+          </div>
         </div>
-        <button className="btn btn--primary" onClick={() => setCreating((open) => !open)}>
-          {creating ? 'Cancel' : 'New mission'}
-        </button>
+        {!creating ? (
+          <button className="btn btn--primary" onClick={() => setCreating(true)}>
+            <Plus size={16} aria-hidden="true" /> New mission
+          </button>
+        ) : null}
       </div>
 
       <ErrorNote error={error} />
 
-      {creating ? (
-        <NewMission
-          spaceId={spaceIds[0] ?? ''}
-          onCreated={() => {
-            setCreating(false);
-            load();
-          }}
-        />
-      ) : null}
+      {creating ? <NewMission onCancel={() => setCreating(false)} /> : null}
 
-      {missions === null ? (
+      {missions === null && !error ? (
         <Loading rows={4} />
-      ) : missions.length === 0 ? (
-        <Empty title="No missions yet">
-          Create one to start recording what you are trying to do, and what would count as finished.
-        </Empty>
+      ) : missions && missions.length === 0 ? (
+        creating ? null : (
+          <Empty
+            title="No missions yet"
+            glyph={<Glyph shape="diamond" tone="mission" outline="dotted" icon={Flag} size={52} />}
+          >
+            A mission keeps one goal together across days: start one for anything you will come back
+            to.
+            <br />
+            <button
+              className="btn btn--primary"
+              style={{ marginTop: 'var(--s4)' }}
+              onClick={() => setCreating(true)}
+            >
+              <Plus size={16} aria-hidden="true" /> New mission
+            </button>
+          </Empty>
+        )
       ) : (
-        <div className="stack--tight stack">
-          {missions.map((mission) => {
-            const needsReview = Number(mission.claims_needing_review);
-            return (
-              <Link
-                key={mission.id}
-                to={`/missions/${mission.id}`}
-                className="panel"
-                style={{ display: 'block' }}
-              >
-                <div className="spread">
-                  <h2>{mission.title}</h2>
-                  <div className="row">
-                    {needsReview > 0 ? (
-                      <span className="chip chip--attention">{needsReview} to re-read</span>
-                    ) : null}
-                    <MissionState state={mission.state} />
-                  </div>
-                </div>
-                <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-                  {mission.objective}
-                </p>
-                <div className="apparatus">
-                  <span>
-                    {Number(mission.open_loop_count) === 0
-                      ? 'nothing outstanding'
-                      : `${mission.open_loop_count} open`}
-                  </span>
-                  <span>· updated {new Date(mission.updated_at).toLocaleDateString()}</span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+        <>
+          <ul className="missions">
+            {open.map((mission) => (
+              <MissionRow key={mission.id} mission={mission} />
+            ))}
+          </ul>
+          {closed.length > 0 ? (
+            <details className="missions__closed">
+              <summary>
+                Finished and abandoned <span className="muted">{closed.length}</span>
+              </summary>
+              <ul className="missions">
+                {closed.map((mission) => (
+                  <MissionRow key={mission.id} mission={mission} />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
       )}
     </>
   );
 }
 
-function NewMission({ spaceId, onCreated }: { spaceId: string; onCreated: () => void }) {
+function MissionRow({ mission }: { mission: MissionListItem }) {
+  const doubt = Number(mission.claims_needing_review) || 0;
+  const loops = Number(mission.open_loop_count) || 0;
+  const blocked = mission.state === 'blocked';
+  return (
+    <li>
+      <Link className={`mission-row mission-row--${mission.state}`} to={`/missions/${mission.id}`}>
+        <Glyph
+          shape="diamond"
+          tone={blocked ? 'warning' : isOpenMission(mission.state) ? 'mission' : 'muted'}
+          outline={mission.state === 'draft' ? 'dashed' : 'solid'}
+          filled={mission.state === 'active'}
+          icon={Flag}
+          size={40}
+        />
+        <span className="mission-row__body">
+          <span className="mission-row__title">{mission.title}</span>
+          <span className="mission-row__objective">{mission.objective}</span>
+          <span className="mission-row__meta">
+            <span className={`state-pill state-pill--${mission.state}`}>
+              {missionStateLabel(mission.state)}
+            </span>
+            {doubt > 0 ? <span className="chip chip--attention">{doubt} in doubt</span> : null}
+            <span>
+              {loops === 0
+                ? 'Nothing open'
+                : loops === 1
+                  ? '1 open question'
+                  : `${loops} open questions`}
+            </span>
+            <span>Updated {new Date(mission.updated_at).toLocaleDateString()}</span>
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * Starting a mission: three questions, in the order a person thinks of them.
+ *
+ * Only the first two are required, but the third is asked plainly because a mission without a
+ * finish line cannot be finished, only abandoned. It starts as a draft; "Start" on the mission
+ * makes it active, so creating one never commits anyone to anything.
+ */
+function NewMission({ onCancel }: { onCancel: () => void }) {
   const { client } = useClient();
+  const { me } = useSession();
+  const navigate = useNavigate();
+  const writable = (me?.spaces ?? []).filter((space) => space.role !== 'reader');
+  const [spaceId, setSpaceId] = useState(writable[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [objective, setObjective] = useState('');
   const [definitionOfDone, setDefinitionOfDone] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
+  if (writable.length === 0) {
+    return (
+      <section className="panel newmission">
+        <h2>New mission</h2>
+        <p className="muted">
+          This session can only read its spaces, so it cannot start a mission.
+        </p>
+        <button className="btn" onClick={onCancel}>
+          Close
+        </button>
+      </section>
+    );
+  }
+
   return (
-    <Panel title="New mission">
+    <section className="panel newmission" aria-labelledby="new-mission-title">
+      <div className="newmission__head">
+        <Glyph shape="diamond" tone="mission" outline="dashed" icon={Flag} size={40} />
+        <div>
+          <h2 id="new-mission-title">New mission</h2>
+          <p className="muted">It starts as a draft. Nothing is shared until you start it.</p>
+        </div>
+      </div>
       <form
         className="stack"
         onSubmit={(event) => {
@@ -116,49 +195,74 @@ function NewMission({ spaceId, onCreated }: { spaceId: string; onCreated: () => 
           client
             .createMission({
               space_id: spaceId,
-              title,
-              objective,
-              ...(definitionOfDone ? { definition_of_done: definitionOfDone } : {}),
+              title: title.trim(),
+              objective: objective.trim(),
+              ...(definitionOfDone.trim() ? { definition_of_done: definitionOfDone.trim() } : {}),
             })
-            .then(onCreated)
+            .then(({ mission_id }) => navigate(`/missions/${mission_id}`))
             .catch(setError)
             .finally(() => setBusy(false));
         }}
       >
         <label className="field">
-          <span className="field__label">Title</span>
+          <span className="field__label">What is it called?</span>
           <input
             className="input"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
+            placeholder="Porto pilot launch"
             required
+            autoFocus
           />
         </label>
         <label className="field">
-          <span className="field__label">Objective</span>
+          <span className="field__label">What are you trying to do?</span>
           <textarea
             className="textarea"
             value={objective}
             onChange={(event) => setObjective(event.target.value)}
+            placeholder="One or two sentences. This is what Robbie checks new notes against."
             required
           />
         </label>
         <label className="field">
-          <span className="field__label">What would count as finished</span>
+          <span className="field__label">What would count as finished? (optional)</span>
           <textarea
             className="textarea"
             value={definitionOfDone}
             onChange={(event) => setDefinitionOfDone(event.target.value)}
-            placeholder="Without this, “finished” is an opinion and an outcome has nothing to be checked against."
+            placeholder="Without this, “finished” is an opinion, and the outcome has nothing to be checked against."
           />
         </label>
+        {writable.length > 1 ? (
+          <label className="field">
+            <span className="field__label">Which space keeps it?</span>
+            <select
+              className="select"
+              value={spaceId}
+              onChange={(event) => setSpaceId(event.target.value)}
+            >
+              {writable.map((space) => (
+                <option key={space.id} value={space.id}>
+                  {space.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <ErrorNote error={error} />
         <div className="row">
-          <button className="btn btn--primary" disabled={busy}>
+          <button
+            className="btn btn--primary"
+            disabled={busy || !title.trim() || !objective.trim()}
+          >
             {busy ? 'Creating…' : 'Create mission'}
+          </button>
+          <button type="button" className="btn" onClick={onCancel}>
+            Cancel
           </button>
         </div>
       </form>
-    </Panel>
+    </section>
   );
 }

@@ -9,22 +9,25 @@ import type { Hue } from './model.ts';
  * the dark set and sits in the 6–8 ΔE warning band for the light set. That band is only
  * legal with a second cue, and every kind has one: its own shape and its own icon.
  *
- *   light  #0072B2 #B8860B #00906A #C06A99   (surface #ffffff and #f7fafc)
- *   dark   #3D9BE0 #C99412 #0E9A78 #D474A8   (surface #0b1638 and #070e20)
+ *   light  #0072B2 #2F7A2F #B8860B #C06A99   (surface #ffffff and #f7fafc)
+ *   dark   #3D9BE0 #4FB35A #C99412 #D474A8   (surface #0b1638 and #070e20)
+ *
+ * These are the shared design language's values (the organisation profile's DESIGN.md), so a
+ * claim is the same blue rounded square on the phone, the watch and here.
  *
  * The status colours (warning ring, critical red) are not in that set on purpose: they mean
  * "look at this" and nothing else, so a category can never be mistaken for a problem.
  */
 export const LIGHT_HUES: Record<Hue, string> = {
   claim: '#0072B2',
-  evidence: '#B8860B',
-  mission: '#00906A',
+  evidence: '#2F7A2F',
+  mission: '#B8860B',
   entity: '#C06A99',
 };
 export const DARK_HUES: Record<Hue, string> = {
   claim: '#3D9BE0',
-  evidence: '#C99412',
-  mission: '#0E9A78',
+  evidence: '#4FB35A',
+  mission: '#C99412',
   entity: '#D474A8',
 };
 
@@ -49,7 +52,7 @@ const FALLBACK_LIGHT = {
   surface: '#f7fafc',
   ink: '#0b1638',
   inkMuted: '#53627a',
-  inkFaint: '#8593a8',
+  inkFaint: '#627189',
   line: '#dfe5ee',
   lineStrong: '#c3cddd',
   accent: '#0a6a75',

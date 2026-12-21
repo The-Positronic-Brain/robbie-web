@@ -78,10 +78,10 @@ export interface GraphData {
 
 /** The lucide icons the picture uses, by the name the renderer's icon table knows them. */
 export const ICON_NAMES = [
-  'lightbulb',
+  'quote',
   'file-text',
   'mic',
-  'target',
+  'flag',
   'user',
   'building-2',
   'folder-kanban',
@@ -112,15 +112,15 @@ export const KIND_ENCODING: Record<NodeKind, KindEncoding> = {
   claim: {
     label: 'Claim',
     help: 'A statement you accepted.',
-    shape: 'circle',
+    shape: 'square',
     hue: 'claim',
-    icon: 'lightbulb',
+    icon: 'quote',
     baseRadius: 15,
   },
   evidence: {
     label: 'Note or file',
     help: 'A note, recording or file a claim rests on.',
-    shape: 'square',
+    shape: 'hexagon',
     hue: 'evidence',
     icon: 'file-text',
     baseRadius: 14,
@@ -128,15 +128,15 @@ export const KIND_ENCODING: Record<NodeKind, KindEncoding> = {
   mission: {
     label: 'Mission',
     help: 'A goal that claims belong to.',
-    shape: 'hexagon',
+    shape: 'diamond',
     hue: 'mission',
-    icon: 'target',
+    icon: 'flag',
     baseRadius: 18,
   },
   entity: {
     label: 'Person, place or project',
     help: 'Something claims name: a person, organisation, project or place.',
-    shape: 'diamond',
+    shape: 'circle',
     hue: 'entity',
     icon: 'tag',
     baseRadius: 17,

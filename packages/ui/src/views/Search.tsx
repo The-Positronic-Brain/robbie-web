@@ -2,6 +2,8 @@ import { Fragment, useState } from 'react';
 import type { SearchResponse } from '@robbie-brain/sdk';
 import { useClient } from '../session';
 import { Empty, ErrorNote, Panel } from '../components/Bits';
+import { FileText, Search as SearchIcon } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
 
 export function Search() {
   const { client, spaceIds } = useClient();
@@ -13,17 +15,21 @@ export function Search() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Evidence</p>
-          <h1>Search</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Searches only the spaces you can reach, and every result carries the passage it matched.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="square" tone="claim" icon={SearchIcon} size={44} />
+          <div>
+            <h1>Search</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Searches only the spaces you can reach, and every result carries the passage it
+              matched.
+            </p>
+          </div>
         </div>
       </div>
 
       <form
-        className="row"
+        className="row searchbar"
+        role="search"
         style={{ marginBottom: 'var(--s5)' }}
         onSubmit={(event) => {
           event.preventDefault();
@@ -54,28 +60,35 @@ export function Search() {
       <ErrorNote error={error} />
 
       {results === null ? null : results.hits.length === 0 ? (
-        <Empty title="No matches">
+        <Empty
+          title="No matches"
+          glyph={<Glyph shape="square" tone="claim" outline="dotted" icon={SearchIcon} size={52} />}
+        >
           Nothing in your spaces matches that. Try fewer words, or capture the source first.
         </Empty>
       ) : (
         <Panel title="Results" count={results.hits.length}>
           <div className="stack">
             {results.hits.map((hit) => (
-              <article key={hit.evidence_id} className="standing standing--believed">
-                <h3>{hit.title ?? 'Untitled'}</h3>
-                {hit.citations.slice(0, 2).map((citation) => (
-                  <p
-                    key={citation.segment_id}
-                    className="measure"
-                    style={{ marginTop: 'var(--s2)', color: 'var(--ink-muted)' }}
-                  >
-                    <Snippet text={citation.snippet} />
-                  </p>
-                ))}
-                <div className="apparatus">
-                  {sourceLabel(hit) ? <span>{sourceLabel(hit)} ·</span> : null}
-                  <span>matched by {hit.matched_by.join(' + ')}</span>
-                  <span>· {hit.citations.length} passage(s)</span>
+              // A hit is a note (evidence), so it wears the note's hexagon, not a claim's rail.
+              <article key={hit.evidence_id} className="hit">
+                <Glyph shape="hexagon" tone="note" icon={FileText} size={32} />
+                <div className="hit__body">
+                  <h3>{hit.title ?? 'Untitled'}</h3>
+                  {hit.citations.slice(0, 2).map((citation) => (
+                    <p
+                      key={citation.segment_id}
+                      className="measure"
+                      style={{ marginTop: 'var(--s2)', color: 'var(--ink-muted)' }}
+                    >
+                      <Snippet text={citation.snippet} />
+                    </p>
+                  ))}
+                  <div className="apparatus">
+                    {sourceLabel(hit) ? <span>{sourceLabel(hit)} ·</span> : null}
+                    <span>matched by {hit.matched_by.join(' + ')}</span>
+                    <span>· {hit.citations.length} passage(s)</span>
+                  </div>
                 </div>
               </article>
             ))}

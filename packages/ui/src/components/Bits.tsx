@@ -1,20 +1,25 @@
 import type { ReactNode } from 'react';
+import { BrandMark } from './Glyph';
 
 export function Panel({
   title,
   count,
   action,
+  glyph,
   children,
 }: {
   title: string;
-  count?: number;
+  count?: number | undefined;
   action?: ReactNode;
+  /** The map's glyph for what the panel holds, drawn before the title. */
+  glyph?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="panel">
       <header className="panel__head">
-        <h2>
+        <h2 className={glyph ? 'panel__title' : undefined}>
+          {glyph}
           {title}
           {count !== undefined ? (
             <span className="mono muted" style={{ marginLeft: 8, fontWeight: 400 }}>
@@ -30,9 +35,18 @@ export function Panel({
 }
 
 /** An empty state is an invitation to act, so it always says what to do next. */
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Empty({
+  title,
+  glyph,
+  children,
+}: {
+  title: string;
+  glyph?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <div className="empty">
+      {glyph ? <div className="empty__glyph">{glyph}</div> : null}
       <h3>{title}</h3>
       {children ? (
         <p className="measure" style={{ margin: '0 auto' }}>
@@ -84,5 +98,15 @@ export function Revision({ value }: { value: number }) {
     >
       rev {value}
     </span>
+  );
+}
+
+/** The first moments after opening the app: the mark, and what is happening, never a blank page. */
+export function Connecting({ label = 'Connecting to your brain…' }: { label?: string }) {
+  return (
+    <div className="connecting" role="status" aria-live="polite">
+      <BrandMark size={56} />
+      <p>{label}</p>
+    </div>
   );
 }

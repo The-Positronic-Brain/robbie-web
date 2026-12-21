@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { AudioEvidence, AudioEvidenceDetail, TranscriptSegment } from '@robbie-brain/sdk';
 import { useClient, useSession, useVoiceTransport } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
 import { formatDuration, useRecorder, type RecordedAudio } from '../voice';
+import { FileX, Mic, Square } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
+import { noteStage } from '../home';
 
 /**
  * Voice notes (spec §2.2, §2.3, §18).
@@ -53,7 +56,9 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
   const [notes, setNotes] = useState<AudioEvidence[] | null>(null);
   const [missions, setMissions] = useState<MissionOption[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // `?open=<id>` opens one note on arrival: the home screen's spine links here.
+  const [params] = useSearchParams();
+  const [openId, setOpenId] = useState<string | null>(params.get('open'));
 
   const refresh = useCallback(() => {
     if (spaceIds.length === 0) return;
@@ -108,19 +113,30 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
     return () => clearInterval(timer);
   }, [working, refresh]);
 
-  const spaceId = me?.spaces[0]?.id ?? spaceIds[0];
+  // Arriving from the home screen with a note named: bring it into view once the list is in.
+  const wanted = params.get('open');
+  const listed = notes !== null;
+  useEffect(() => {
+    if (!wanted || !listed) return;
+    document.getElementById(`note-${wanted}`)?.scrollIntoView({ block: 'start' });
+  }, [wanted, listed]);
+
+  const spaceId =
+    me?.spaces.find((space) => space.role !== 'reader')?.id ?? me?.spaces[0]?.id ?? spaceIds[0];
   const days = useMemo(() => groupByDay(notes ?? []), [notes]);
 
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Capture</p>
-          <h1>Voice notes</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Say it now, read it later. A note is saved as soon as you stop; the words follow when a
-            worker has transcribed them, and you can fix them or cite them once they land.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="hexagon" tone="note" icon={Mic} size={44} filled />
+          <div>
+            <h1>Voice notes</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Say it now, read it later. A note is saved as soon as you stop; the words follow when
+              a worker has transcribed them, and you can fix them or cite them once they land.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -133,7 +149,10 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
       {notes === null ? (
         <Loading />
       ) : notes.length === 0 ? (
-        <Empty title="No voice notes yet">
+        <Empty
+          title="No voice notes yet"
+          glyph={<Glyph shape="hexagon" tone="note" outline="dotted" icon={Mic} size={52} />}
+        >
           Record one above. It lands in your space as evidence, with the same provenance as anything
           you type.
         </Empty>
@@ -227,13 +246,19 @@ function Composer({
       <div className="recorder__main">
         <button
           type="button"
-          className={`recorder__key ${recording ? 'recorder__key--live' : ''}`}
+          className={`orb orb--compact${recording ? ' orb--live' : ''}`}
           aria-label={recording ? 'Stop recording' : 'Start recording'}
           aria-pressed={recording}
           disabled={busy || recorder.state === 'requesting'}
           onClick={toggle}
+          style={{ ['--level' as string]: recording ? recorder.level.toFixed(3) : '0' }}
         >
-          <span className="recorder__dot" />
+          <span className="orb__ring" aria-hidden="true" />
+          {recording ? (
+            <Square size={20} aria-hidden="true" fill="currentColor" />
+          ) : (
+            <Mic size={24} aria-hidden="true" />
+          )}
         </button>
 
         <div className="recorder__body">
@@ -364,14 +389,36 @@ function Note({
   }, []);
 
   const transcribing = note.ingest_state === 'parsed' || note.ingest_state === 'stored';
+  const stage = noteStage(note.ingest_state);
 
   return (
-    <article className={`note ${open ? 'note--open' : ''}`}>
+    <article id={`note-${note.id}`} className={`note ${open ? 'note--open' : ''}`}>
       <button type="button" className="note__head" onClick={onToggle} aria-expanded={open}>
+        {/* The spine's hexagon: its outline says where the note is, gold says a person
+            corrected it. */}
+        <Glyph
+          shape="hexagon"
+          outline={stage === 'waiting' ? 'dotted' : stage === 'transcribing' ? 'dashed' : 'solid'}
+          tone={
+            stage === 'ready'
+              ? 'note'
+              : stage === 'failed'
+                ? 'danger'
+                : stage === 'transcribing'
+                  ? 'claim'
+                  : 'muted'
+          }
+          filled={stage === 'ready'}
+          corrected={Boolean(note.transcript_edited_at)}
+          icon={stage === 'failed' ? FileX : Mic}
+          size={32}
+        />
         <span className="note__title">{note.title ?? 'Untitled note'}</span>
         <span className="mono muted">{formatDuration(note.duration_ms)}</span>
         <span className="muted note__when">{timeOfDay(note.occurred_at ?? note.created_at)}</span>
-        <span className={`chip ${transcribing ? 'chip--attention' : 'chip--quiet'}`}>
+        <span
+          className={`chip ${stage === 'failed' ? 'chip--danger' : transcribing ? 'chip--active' : 'chip--quiet'}`}
+        >
           {STATE_LABEL[note.ingest_state] ?? note.ingest_state}
         </span>
         {note.speaker_count && note.speaker_count > 1 ? (
@@ -386,7 +433,7 @@ function Note({
           </span>
         ) : null}
         {note.transcript_edited_at ? (
-          <span className="chip chip--quiet" title="Someone has corrected this transcript">
+          <span className="chip chip--gold" title="Someone has corrected this transcript">
             Corrected
           </span>
         ) : null}

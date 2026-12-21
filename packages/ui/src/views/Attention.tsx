@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AttentionPreferences, Device, Notification } from '@robbie-brain/sdk';
 import { useClient, useSession } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
+import { Bell } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
 
 /**
  * Attention: what is waiting, when Robbie may interrupt, and which devices can reach it
@@ -62,13 +64,15 @@ export function Attention() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Attention</p>
-          <h1>Inbox</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Everything that happened is here. Whether it also reached you out loud is a separate
-            decision, taken once when it arrived and written down next to it.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="circle" tone="accent" icon={Bell} size={44} />
+          <div>
+            <h1>Inbox</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Everything that happened is here. Whether it also reached you out loud is a separate
+              decision, taken once when it arrived and written down next to it.
+            </p>
+          </div>
         </div>
         {unread > 0 ? (
           <button
@@ -90,12 +94,15 @@ export function Attention() {
       {notifications === null ? (
         <Loading rows={4} />
       ) : notifications.length === 0 ? (
-        <Empty title="Nothing waiting">
+        <Empty
+          title="Nothing waiting"
+          glyph={<Glyph shape="circle" tone="accent" outline="dotted" icon={Bell} size={52} />}
+        >
           When a transcript is ready, or a recording could not be transcribed, it appears here.
         </Empty>
       ) : (
         <Panel title="Recent" count={notifications.length}>
-          <div className="timeline">
+          <div className="timeline timeline--glyphs">
             {notifications.map((notification) => (
               <NotificationRow
                 key={notification.id}
@@ -147,7 +154,17 @@ function NotificationRow({
       onClick={unread ? onRead : undefined}
       style={unread ? { cursor: 'pointer' } : undefined}
     >
-      <span className="mono muted">{new Date(notification.created_at).toLocaleTimeString()}</span>
+      <Glyph
+        shape="circle"
+        tone={
+          notification.priority === 'high' || notification.priority === 'urgent'
+            ? 'warning'
+            : 'accent'
+        }
+        filled={unread}
+        icon={Bell}
+        size={28}
+      />
       <div>
         <strong style={{ fontWeight: unread ? 600 : 400 }}>{notification.title}</strong>
         {notification.body ? (
@@ -156,6 +173,7 @@ function NotificationRow({
           </div>
         ) : null}
         <div className="apparatus" style={{ marginTop: 4 }}>
+          <span>{new Date(notification.created_at).toLocaleString()}</span>
           {notification.priority !== 'normal' ? (
             <span
               className={`chip ${

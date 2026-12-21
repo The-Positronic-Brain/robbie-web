@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useClient, useSession } from '../session';
 import { ErrorNote, Panel } from '../components/Bits';
+import { FileText } from 'lucide-react';
+import { Glyph } from '../components/Glyph';
 
 /**
  * Text into the brain: a note typed here, or Markdown files brought in (core issue #2).
@@ -29,19 +31,22 @@ interface FileOutcome {
 export function Notes() {
   const { me } = useSession();
   const { spaceIds } = useClient();
-  const spaces = me?.spaces ?? [];
+  // Only spaces this session can write to: a reader's space would refuse every save.
+  const spaces = (me?.spaces ?? []).filter((space) => space.role !== 'reader');
   const [spaceId, setSpaceId] = useState<string | undefined>(spaces[0]?.id ?? spaceIds[0]);
 
   return (
     <>
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Capture</p>
-          <h1>Text notes</h1>
-          <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-            Write something down, or bring in Markdown files you already keep. Headings and code
-            blocks are understood; front matter is kept but not cited.
-          </p>
+        <div className="page-head__title">
+          <Glyph shape="hexagon" tone="note" icon={FileText} size={44} />
+          <div>
+            <h1>Text notes</h1>
+            <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
+              Write something down, or bring in Markdown files you already keep. Headings and code
+              blocks are understood; front matter is kept but not cited.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -195,18 +200,26 @@ function Load({ spaceId }: { spaceId: string }) {
           make a second copy. For a whole folder that stays in sync, use the desktop app or{' '}
           <span className="mono">brain import markdown</span>.
         </p>
-        <input
-          type="file"
-          accept=".md,.markdown,.mdown,.mkd,text/markdown"
-          multiple
-          disabled={busy}
-          aria-label="Markdown files"
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = '';
-            if (files.length > 0) void load(files);
-          }}
-        />
+        <label className={`filepick${busy ? ' filepick--busy' : ''}`}>
+          <FileText size={22} aria-hidden="true" />
+          <span>
+            <span className="filepick__title">{busy ? 'Loading…' : 'Choose Markdown files'}</span>
+            <span className="filepick__hint">.md files, up to 1 MB each</span>
+          </span>
+          <input
+            className="visually-hidden"
+            type="file"
+            accept=".md,.markdown,.mdown,.mkd,text/markdown"
+            multiple
+            disabled={busy}
+            aria-label="Markdown files"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              if (files.length > 0) void load(files);
+            }}
+          />
+        </label>
         {outcomes.length > 0 ? (
           <>
             <p className="apparatus">

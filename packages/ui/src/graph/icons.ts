@@ -1,7 +1,7 @@
-import * as lightbulb from 'lucide-react/icons/lightbulb';
+import * as quote from 'lucide-react/icons/quote';
 import * as fileText from 'lucide-react/icons/file-text';
 import * as mic from 'lucide-react/icons/mic';
-import * as target from 'lucide-react/icons/target';
+import * as flag from 'lucide-react/icons/flag';
 import * as user from 'lucide-react/icons/user';
 import * as building2 from 'lucide-react/icons/building-complex';
 import * as folderKanban from 'lucide-react/icons/folder-kanban';
@@ -36,10 +36,10 @@ interface IconData {
 }
 
 const MODULES: Record<IconName, unknown> = {
-  lightbulb,
+  quote,
   'file-text': fileText,
   mic,
-  target,
+  flag,
   user,
   'building-2': building2,
   'folder-kanban': folderKanban,

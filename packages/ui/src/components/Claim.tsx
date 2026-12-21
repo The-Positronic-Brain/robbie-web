@@ -1,3 +1,4 @@
+import { Swords, TriangleAlert } from 'lucide-react';
 import { STANDING_HELP, STANDING_LABEL, standingOf, type StandingInput } from '../standing';
 
 /**
@@ -39,7 +40,15 @@ export function Claim({
       ) : null}
 
       <div className="apparatus">
-        <span title={STANDING_HELP[standing]}>{STANDING_LABEL[standing]}</span>
+        {/* The map's badges: a warning triangle for doubt, crossed swords for a conflict. */}
+        <span
+          className={`standing-label standing-label--${standing}`}
+          title={STANDING_HELP[standing]}
+        >
+          {standing === 'flagged' ? <TriangleAlert size={13} aria-hidden="true" /> : null}
+          {standing === 'contradicted' ? <Swords size={13} aria-hidden="true" /> : null}
+          {STANDING_LABEL[standing]}
+        </span>
         {/*
           Who acted is never hidden or simplified (§0.5). Three cases, kept distinct because
           they carry different weight: a model proposing on its own authority, a person

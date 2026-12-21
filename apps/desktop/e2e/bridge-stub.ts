@@ -215,6 +215,75 @@ const MISSIONS = {
   ],
 };
 
+/** What the mission screen and the open-questions list read for the one mission above. */
+export const MISSION_SNAPSHOT = {
+  mission: {
+    id: 'mission-1',
+    organization_id: 'org-1',
+    space_id: 'space-1',
+    intent_id: null,
+    title: 'Cell degradation review',
+    objective: 'Establish why pack capacity falls off after 400 cycles.',
+    definition_of_done: 'A cause is named and two tests agree with it.',
+    state: 'active',
+    state_reason: null,
+    priority: 1,
+    due_at: null,
+    closed_at: null,
+    created_by: 'u1',
+    created_at: '2026-08-01T09:00:00Z',
+    updated_at: '2026-08-27T19:00:00Z',
+    sensitivity: 'internal',
+  },
+  revision: 12,
+  open_loops: [
+    {
+      id: 'loop-1',
+      question: 'Does the effect hold below 10 °C?',
+      loop_type: 'question',
+      blocked_on: null,
+      due_at: null,
+    },
+    {
+      id: 'loop-2',
+      question: 'Cycling data from the second rig',
+      loop_type: 'waiting_on',
+      blocked_on: 'Porto lab',
+      due_at: null,
+    },
+  ],
+  recent_decisions: [],
+  verified_claims: [
+    { id: 'claim-held', statement: 'Capacity falls faster after 400 cycles.', confidence: 0.9 },
+  ],
+  claims_needing_review: [],
+  open_contradictions: [],
+  artifacts: [],
+};
+
+const MISSION_TIMELINE = {
+  items: [
+    {
+      sequence: 1,
+      event_type: 'mission.created',
+      aggregate_type: 'mission',
+      aggregate_id: 'mission-1',
+      actor_id: 'u1',
+      occurred_at: '2026-08-01T09:00:00Z',
+      payload: {},
+    },
+    {
+      sequence: 4,
+      event_type: 'claim.accepted',
+      aggregate_type: 'claim',
+      aggregate_id: 'claim-held',
+      actor_id: 'u1',
+      occurred_at: '2026-08-20T10:00:00Z',
+      payload: {},
+    },
+  ],
+};
+
 const GRAPH = {
   nodes: [
     {
@@ -600,6 +669,29 @@ export function stubScript(fixtures: { folders: typeof FOLDERS; changeset: typeo
                 reverted: 0,
               }),
             };
+          }
+          if (args.method === 'POST' && args.path === '/v1/captures') {
+            return {
+              status: 201,
+              body: JSON.stringify({ evidence_id: 'ev-text-1', status: 'received' }),
+            };
+          }
+          if (args.method === 'POST' && args.path === '/v1/missions') {
+            return { status: 201, body: JSON.stringify({ mission_id: 'mission-1' }) };
+          }
+          if (args.method === 'POST' && args.path === '/v1/missions/mission-1/transitions') {
+            const sent = JSON.parse(args.body);
+            return { status: 200, body: JSON.stringify({ to: sent.to_state, revision: 13 }) };
+          }
+          if (args.method === 'POST' && args.path.startsWith('/v1/open-loops/') && args.path.endsWith('/answer')) {
+            return { status: 200, body: JSON.stringify({ status: 'answered' }) };
+          }
+          // A mission's own reads, ahead of the list: the table below matches by prefix.
+          if (args.path.startsWith('/v1/missions/mission-1/timeline')) {
+            return { status: 200, body: JSON.stringify(${JSON.stringify(MISSION_TIMELINE)}) };
+          }
+          if (args.path.startsWith('/v1/missions/mission-1?')) {
+            return { status: 200, body: JSON.stringify(${JSON.stringify(MISSION_SNAPSHOT)}) };
           }
           if (args.method === 'POST' && args.path === '/v1/claims/proposals') {
             return {
