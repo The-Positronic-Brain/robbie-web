@@ -279,12 +279,9 @@ export function Entities() {
           </button>
         </div>
         {writableSpaceIds.length === 0 ? (
-          <p className="muted">
-            You can only read the spaces this session can reach, and finding names needs write
-            access to a space.
-          </p>
+          <p className="muted">This session can only read, and finding names needs write access.</p>
         ) : writableSpaceIds.length < spaceIds.length ? (
-          <p className="muted">Spaces you can only read are left out.</p>
+          <p className="muted">Organizations you can only read are left out.</p>
         ) : null}
         <ErrorNote error={backfillError} />
       </section>
@@ -458,7 +455,7 @@ function EntityRow({
         </h3>
         <span className="chip chip--quiet">{kind}</span>
         <span className="chip chip--quiet">{plural(entity.claim_count, 'claim', 'claims')}</span>
-        {spaceLabel ? <span className="chip chip--quiet">Space: {spaceLabel}</span> : null}
+        {spaceLabel ? <span className="chip chip--quiet">Kept in: {spaceLabel}</span> : null}
         {highlighted ? <span className="chip chip--active">Opened from the graph</span> : null}
       </div>
 
@@ -743,8 +740,8 @@ function EntityDialog({
           targets.length === 0 ? (
             <>
               <p className="muted">
-                There is no other entity in {spaceName} to merge into. Entities can only be merged
-                within one space.
+                There is no other entity in {spaceName} to merge into. Entities are only merged
+                within the same one.
               </p>
               <div className="row">
                 <button type="button" className="btn" onClick={close} data-autofocus>
@@ -762,8 +759,8 @@ function EntityDialog({
               }}
             >
               <p className="muted">
-                Only entities in the same space ({spaceName}) are offered. You will be asked to
-                confirm before anything changes.
+                Only entities also in {spaceName} are offered. You will be asked to confirm before
+                anything changes.
                 {truncated ? ' The list is cut short, so some entities may be missing.' : ''}
               </p>
               <label className="field">

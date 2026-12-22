@@ -45,6 +45,14 @@
   --warning: #c2410c;
   --warning-wash: #fff1e8;
   --warning-ink: #9a330a;
+  /* One per organization, the same values as `graph/theme.ts`. Personal is neutral. */
+  --org-personal: #53627a;
+  --org-0: #6a4ce2;
+  --org-1: #a23b72;
+  --org-2: #7a6a12;
+  --org-3: #0f9d9a;
+  --org-4: #7b1fa2;
+  --org-5: #558b2f;
   --white: #f7fafc;
   --slate: #53627a;
 
@@ -179,6 +187,13 @@
     --ink-muted: #a9b4c7;
     --ink-faint: #8c99ae;
 
+    --org-personal: #a9b4c7;
+    --org-0: #9887ef;
+    --org-1: #d55181;
+    --org-2: #a3a32a;
+    --org-3: #00a3b5;
+    --org-4: #ab47bc;
+    --org-5: #008300;
     --kind-claim: #3d9be0;
     --kind-note: #4fb35a;
     --kind-mission: #c99412;
@@ -4310,4 +4325,283 @@ a.strip__card:hover {
 }
 .clipwarning .btn {
   min-height: 44px;
+}
+
+/* Organizations */
+.orgdot {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+h2.space__name {
+  margin: 0;
+  font-size: 18px;
+}
+
+.invite__said {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.invite__said:empty {
+  display: none;
+}
+
+.graph-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
+
+.graph-scope button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.graph-scope button[aria-pressed='true'] {
+  border-color: var(--accent-line);
+  background: var(--cyan-wash);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  font-weight: 600;
+}
+
+.graph-orgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.graph-orgs li,
+.graph-detail__org {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* Narrow screens have the details under the picture: a way down to them from the picture. */
+.graph-peek {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .graph-peek {
+    position: absolute;
+    top: var(--s2);
+    left: var(--s2);
+    /* Clear of the zoom buttons. */
+    right: 56px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    min-height: 44px;
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-raised);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .graph-peek strong {
+    flex: none;
+    color: var(--cyan-ink);
+  }
+}
+
+/* Pairing a phone */
+.pairing,
+.pairing__offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.pairing {
+  margin-bottom: var(--s4);
+}
+
+.pairing p {
+  margin: 0;
+  max-width: 48ch;
+}
+
+.pairing__done {
+  font-weight: 600;
+}
+
+.pairing__done:empty {
+  display: none;
+}
+
+.pairing__qr {
+  width: min(260px, 100%);
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.pairing__code {
+  font-size: 1.25rem;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pairing__warning {
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--warning-wash);
+  color: var(--warning-ink);
+}
+
+/* The buttons that unfold search and filters exist on a phone only. */
+.graph-explorer .graph-fold {
+  display: none;
+}
+
+/*
+ * On a phone the picture has most of the screen: the choice of organization is one row that
+ * scrolls, search and filters open from buttons, and the names drawn in the picture stand in
+ * for the legend.
+ */
+@media (max-width: 640px) {
+  .main:has(.graph-explorer),
+  .main:has(.graph-scope) {
+    padding-top: var(--s3);
+  }
+
+  .main:has(.graph-explorer) .page-head,
+  .main:has(.graph-scope) .page-head {
+    margin-bottom: var(--s2);
+  }
+
+  .main:has(.graph-explorer) .page-head p,
+  .main:has(.graph-scope) .page-head p,
+  .main:has(.graph-scope) .page-head .glyph {
+    display: none;
+  }
+
+  .main:has(.graph-scope) h1 {
+    font-size: 22px;
+  }
+
+  .graph-scope {
+    position: relative;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-bottom: var(--s2);
+    /* Room for the focus outline, which a scrolling box would cut. */
+    padding: 4px;
+    scrollbar-width: none;
+  }
+
+  .graph-scope button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .graph-explorer {
+    gap: var(--s2);
+  }
+
+  .graph-toolbar {
+    gap: var(--s2);
+  }
+
+  .graph-crumbs ol,
+  .graph-stats__lines,
+  .graph-stats__overview span,
+  .graph-orgs {
+    display: none;
+  }
+
+  .graph-toolbar .graph-iconbtn,
+  .graph-toolbar .btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .graph-explorer .graph-fold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .graph-fold.graph-iconbtn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .graph-fold__count {
+    min-width: 20px;
+    border-radius: 10px;
+    background: var(--cyan);
+    color: var(--navy);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .graph-stats {
+    gap: var(--s2);
+    margin-left: auto;
+  }
+
+  /* Below the row when asked for. */
+  .graph-search {
+    display: none;
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .graph-search[data-open='true'] {
+    display: flex;
+  }
+
+  .graph-filters {
+    display: none;
+  }
+
+  .graph-filters[data-open='true'] {
+    display: flex;
+    flex-wrap: wrap;
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .graph-filters__sep {
+    display: none;
+  }
+
+  .graph-viewport {
+    height: max(440px, calc(100dvh - 260px));
+  }
 }

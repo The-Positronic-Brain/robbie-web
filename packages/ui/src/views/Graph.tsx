@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { BeliefGraphView, ReviewQueueClaim } from '@robbie-brain/sdk';
 import { RotateCcw } from 'lucide-react';
-import { useClient } from '../session';
-import { SpaceFilter, useViewScope } from '../components/Spaces';
+import { useClient, useSession } from '../session';
+import { OrganizationDot } from '../components/Spaces';
+import { ALL, colourSlot, graphScope, orderSpaces } from '../organizations.ts';
 import { Empty, ErrorNote, Panel } from '../components/Bits';
 import { GraphExplorer } from '../graph/Explorer';
 import { Share2 } from 'lucide-react';
 import { Glyph } from '../components/Glyph';
+
+function remembered(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * What the brain believes, drawn (§3.4): accepted claims, the notes they rest on, their
@@ -20,10 +29,41 @@ import { Glyph } from '../components/Glyph';
  * lists its neighbours as text, so the picture is never the only way to read the graph.
  */
 export function Graph() {
-  const { client } = useClient();
-  const view = useViewScope();
-  const spaceIds = view.ids;
-  const [graph, setGraph] = useState<BeliefGraphView | null>(null);
+  const { client, spaceIds: everySpace } = useClient();
+  const { me } = useSession();
+  const spaces = useMemo(() => orderSpaces(me?.spaces ?? []), [me]);
+  const key = `robbie.graph.shown.${me?.user.id ?? ''}`;
+  const [chosen, setChosen] = useState(() => remembered(key));
+  const scope = graphScope(spaces, chosen);
+  const spaceIds = useMemo(() => (scope === ALL ? everySpace : [scope]), [scope, everySpace]);
+  const show = (next: string) => {
+    setChosen(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      /* chosen again next time */
+    }
+  };
+  const groups = useMemo(
+    () =>
+      scope === ALL
+        ? spaces.map(({ id, name }) => ({ id, name, slot: colourSlot(spaces, id) }))
+        : undefined,
+    [scope, spaces],
+  );
+  // On a phone the choices are one row that scrolls: the chosen one is brought into it.
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = row.current;
+    const pressed = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (list && pressed) {
+      list.scrollLeft = pressed.offsetLeft - (list.clientWidth - pressed.offsetWidth) / 2;
+    }
+  }, [scope, spaces]);
+  const name = spaces.find((space) => space.id === scope)?.name;
+  // An answer is kept with what it was asked for, so one organization is never drawn as another.
+  const [answer, setAnswer] = useState<{ scope: string; graph: BeliefGraphView } | null>(null);
+  const graph = answer?.scope === scope ? answer.graph : null;
   const [queue, setQueue] = useState<ReviewQueueClaim[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [round, setRound] = useState(0);
@@ -37,7 +77,7 @@ export function Graph() {
     client
       .beliefGraph(spaceIds, 200, { entities: true })
       .then((next) => {
-        if (current) setGraph(next);
+        if (current) setAnswer({ scope, graph: next });
       })
       .catch((cause: unknown) => {
         if (current) setError(cause);
@@ -55,7 +95,7 @@ export function Graph() {
     return () => {
       current = false;
     };
-  }, [client, spaceIds, round]);
+  }, [client, scope, spaceIds, round]);
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
 
@@ -74,7 +114,24 @@ export function Graph() {
         </div>
       </div>
 
-      <SpaceFilter view={view} />
+      {spaces.length > 1 ? (
+        <div className="graph-scope" role="group" aria-label="Organization shown" ref={row}>
+          {spaces.map((space) => (
+            <button
+              key={space.id}
+              type="button"
+              aria-pressed={scope === space.id}
+              onClick={() => show(space.id)}
+            >
+              <OrganizationDot spaceId={space.id} />
+              {space.name}
+            </button>
+          ))}
+          <button type="button" aria-pressed={scope === ALL} onClick={() => show(ALL)}>
+            All
+          </button>
+        </div>
+      ) : null}
 
       {error ? (
         <Panel
@@ -97,14 +154,14 @@ export function Graph() {
         </div>
       ) : graph.nodes.length === 0 ? (
         <Empty
-          title="Nothing believed yet"
+          title={name ? `Nothing believed in ${name} yet` : 'Nothing believed yet'}
           glyph={<Glyph shape="square" tone="claim" outline="dotted" icon={Share2} size={52} />}
         >
           Accept a claim in <Link to="/review">Review</Link> and it appears here, joined to the note
           it came from.
         </Empty>
       ) : (
-        <GraphExplorer key={view.scope} graph={graph} queue={queue} onChanged={reload} />
+        <GraphExplorer key={scope} graph={graph} queue={queue} onChanged={reload} groups={groups} />
       )}
     </>
   );

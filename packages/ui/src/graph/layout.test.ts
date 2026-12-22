@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boundsOf, fitCamera, layoutGraph, type LayoutEdge, type LayoutNode } from './layout.ts';
+import {
+  boundsOf,
+  layoutClusters,
+  layoutGraph,
+  type LayoutEdge,
+  type LayoutNode,
+} from './layout.ts';
 
 function ring(n: number): { nodes: LayoutNode[]; edges: LayoutEdge[] } {
   const nodes = Array.from({ length: n }, (_, i) => ({ id: `n${i}`, r: 16 }));
@@ -68,11 +74,19 @@ test('empty input', () => {
   assert.equal(boundsOf([]), null);
 });
 
-test('fitCamera centres the bounds and respects the zoom limits', () => {
-  const cam = fitCamera({ minX: 0, minY: 0, maxX: 200, maxY: 100 }, { width: 400, height: 400 });
-  assert.equal(cam.k, 1.6);
-  assert.equal(cam.x, 200 - 100 * 1.6);
-  assert.equal(cam.y, 200 - 50 * 1.6);
-  const far = fitCamera({ minX: 0, minY: 0, maxX: 100000, maxY: 10 }, { width: 400, height: 400 });
-  assert.equal(far.k, 0.08);
+test('clusters sit apart in the order given and keep their own shape', () => {
+  const nodes = ['a1', 'a2', 'b1', 'b2'].map((id) => ({ id, r: 16, group: id[0]! }));
+  const edges = [
+    { source: 'a1', target: 'a2' },
+    { source: 'b1', target: 'b2' },
+  ];
+  const side = layoutClusters(nodes, edges, new Map(), ['a', 'b'], 2);
+  const x = (map: ReadonlyMap<string, { x: number }>, id: string) => map.get(id)!.x;
+  assert.ok(Math.max(x(side, 'a1'), x(side, 'a2')) < Math.min(x(side, 'b1'), x(side, 'b2')));
+  const stacked = layoutClusters(nodes, edges, new Map(), ['a', 'b'], 1);
+  const y = (id: string) => stacked.get(id)!.y;
+  assert.ok(Math.max(y('a1'), y('a2')) < Math.min(y('b1'), y('b2')));
+  // Laid out again from where they are, nothing moves.
+  const again = layoutClusters(nodes, edges, side, ['a', 'b'], 2);
+  for (const [id, p] of side) assert.ok(Math.abs(p.x - again.get(id)!.x) < 1e-6);
 });

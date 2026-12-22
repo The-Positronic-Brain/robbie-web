@@ -181,9 +181,7 @@ function NewMission({ onCancel }: { onCancel: () => void }) {
     return (
       <section className="panel newmission">
         <h2>New mission</h2>
-        <p className="muted">
-          This session can only read its spaces, so it cannot start a mission.
-        </p>
+        <p className="muted">This session can only read, so it cannot start a mission.</p>
         <button className="btn" onClick={onCancel}>
           Close
         </button>
@@ -249,7 +247,7 @@ function NewMission({ onCancel }: { onCancel: () => void }) {
             placeholder="Without this, “finished” is an opinion, and the outcome has nothing to be checked against."
           />
         </label>
-        <Destination destination={destination} label="Which space keeps it?" />
+        <Destination destination={destination} label="Where is it kept?" />
         <ErrorNote error={error} />
         <div className="row">
           <button

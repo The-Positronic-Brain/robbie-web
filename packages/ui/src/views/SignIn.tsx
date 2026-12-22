@@ -225,7 +225,7 @@ export function SignIn({
               />
             </label>
             <label className="field">
-              <span className="field__label">Organization</span>
+              <span className="field__label">Installation ID</span>
               <input
                 className="input mono"
                 value={organizationId}

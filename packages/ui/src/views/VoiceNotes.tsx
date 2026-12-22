@@ -178,8 +178,7 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
           title="No voice notes yet"
           glyph={<Glyph shape="hexagon" tone="note" outline="dotted" icon={Mic} size={52} />}
         >
-          Record one above. It lands in your space as evidence, with the same provenance as anything
-          you type.
+          Record one above. It is saved as evidence, with the same provenance as anything you type.
         </Empty>
       ) : (
         <Panel title="Notes" count={notes.length}>

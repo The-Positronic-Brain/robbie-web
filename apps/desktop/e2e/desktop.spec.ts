@@ -440,7 +440,7 @@ const entityRow = (page: Page, name: string, space = 'Engineering') =>
   page
     .locator('.entity')
     .filter({ has: page.getByRole('heading', { name, exact: true }) })
-    .filter({ hasText: `Space: ${space}` });
+    .filter({ hasText: `Kept in: ${space}` });
 
 test('the list shows each entity with its kind, claims, other names and space', async ({
   page,
@@ -1035,7 +1035,7 @@ test('finding names queues the claims, says it runs in the background, and the r
   await expect(status).toContainText('in the background');
   // Only the space this session can write to is sent; the read-only one is left out.
   expect((await backfillCalls(page))[0]?.spaces).toEqual(['space-1']);
-  await expect(page.getByText('Spaces you can only read are left out.')).toBeVisible();
+  await expect(page.getByText('Organizations you can only read are left out.')).toBeVisible();
 
   // The worker has not been waited for: nothing new is listed until the list is read again.
   await expect(page.getByRole('heading', { name: 'Tiago Reis' })).toHaveCount(0);
@@ -1113,7 +1113,7 @@ test('a session that can only read is told why finding names is unavailable', as
   `);
   await page.goto('/#/entities');
   await expect(page.getByRole('button', { name: 'Find names in older claims' })).toBeDisabled();
-  await expect(page.getByText(/needs write access to a space/)).toBeVisible();
+  await expect(page.getByText(/finding names needs write access/)).toBeVisible();
 });
 
 // --- Home ---------------------------------------------------------------------------------
@@ -1326,7 +1326,7 @@ test('a removal that answers with nothing is not reported as a failure', async (
   `);
   await page.goto('/#/spaces');
   await page.getByRole('button', { name: 'Leave Research' }).click();
-  await page.getByRole('button', { name: 'Leave space' }).click();
+  await page.getByRole('button', { name: 'Leave organization' }).click();
   await expect
     .poll(() => page.evaluate(() => (window as { __LEFT__?: boolean }).__LEFT__))
     .toBe(true);

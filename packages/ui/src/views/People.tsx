@@ -67,7 +67,7 @@ function Manage({ own, selfId }: { own: OrganizationRole; selfId: string }) {
             <h1>People</h1>
             <p className="measure promise">
               <ShieldCheck size={18} aria-hidden="true" />
-              You manage accounts. You can&rsquo;t see anyone&rsquo;s private space.
+              You manage accounts. You can&rsquo;t see anyone&rsquo;s Personal notes.
             </p>
             <p className="muted measure">
               A setup code lets somebody choose a new password. Using one ends their sessions and
@@ -207,7 +207,7 @@ function AddPerson({
         </button>
         <p id="username-rule" className="muted addperson__hint">
           Username: 2 to 32 letters, digits, dots, dashes or underscores. Members and admins can
-          create shared spaces; guests cannot.
+          create organizations; guests cannot.
         </p>
       </form>
       <ErrorNote error={error} />
@@ -445,7 +445,7 @@ function PersonRow({
           onCancel={() => setAsking(null)}
           onConfirm={() => run(updatePerson(client, person.id, { role: asking.role }))}
         >
-          Owners and admins manage accounts. No role gives access to anybody&rsquo;s spaces.
+          Owners and admins manage accounts. No role gives access to anybody&rsquo;s Personal notes.
         </Confirm>
       ) : null}
       <ErrorNote error={error} />

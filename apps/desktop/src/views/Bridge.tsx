@@ -197,7 +197,7 @@ function FolderCard({
           >
             {/* §3.5: exactly one space, and no default. An unset value is a real state that
                 blocks capture rather than a placeholder that silently picks the first. */}
-            <option value="">Choose a space…</option>
+            <option value="">Choose where to save…</option>
             {spaces.map((space) => (
               <option key={space.id} value={space.id}>
                 {space.name}

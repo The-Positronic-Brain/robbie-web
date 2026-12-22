@@ -112,7 +112,7 @@ test('corrected notes are read again while there are more', async ({ page }) => 
     { notes: 1, marked: 0, doubted: 0, more: false },
   ];
   await signIn(page);
-  await page.getByRole('combobox', { name: 'Space to refresh' }).selectOption('s-porto');
+  await page.getByRole('combobox', { name: 'Where to refresh' }).selectOption('s-porto');
   await page.getByRole('button', { name: 'Refresh proposals from corrected notes' }).click();
   await expect(page.getByText('3 notes queued to be read again. 1 proposal marked')).toBeVisible();
   const asked = brain.calls.filter((c) => c.path === '/v1/evidence/reread-corrected');

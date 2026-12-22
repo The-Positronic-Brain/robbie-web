@@ -11,6 +11,7 @@ import {
   signInFailure,
   throttledMessage,
   writableSpaces,
+  inviteFailure,
 } from './access.ts';
 
 const own = { id: 'me', kind: 'personal', role: 'owner' };
@@ -69,4 +70,13 @@ test('an address without a scheme is http, and http off this machine is flagged'
   assert.equal(isExposedServer('192.168.1.20:8080'), true);
   assert.equal(isExposedServer('http://127.0.0.1:8080'), false);
   assert.equal(isExposedServer('https://brain.example'), false);
+});
+
+test('a failed invitation says what to do about it', () => {
+  assert.match(inviteFailure({ status: 404 }), /No account with that username/);
+  assert.match(inviteFailure({ status: 409 }), /already in this organization/);
+  assert.match(
+    inviteFailure({ status: 429, problem: { retry_after_seconds: 600 } }),
+    /Too many attempts\. Try again at .+, in about 10 minutes\./,
+  );
 });

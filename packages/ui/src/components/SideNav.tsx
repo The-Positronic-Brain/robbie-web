@@ -17,7 +17,7 @@ const VIEWS: Record<string, string> = {
   graph: 'Belief map',
   entities: 'Entities',
   audit: 'Audit',
-  spaces: 'Spaces',
+  spaces: 'Organizations',
   people: 'People',
   account: 'Account',
   bridge: 'Folders',
@@ -27,7 +27,7 @@ const VIEWS: Record<string, string> = {
  * The frame of the navigation, the same in every client: a sidebar, and on a narrow screen a bar
  * with one button that names the current view and opens the rest. A disclosure, not an ARIA menu.
  */
-export function SideNav({ footnote, children }: { footnote: string; children: ReactNode }) {
+export function SideNav({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLElement>(null);
@@ -84,7 +84,6 @@ export function SideNav({ footnote, children }: { footnote: string; children: Re
 
       <div className="sidebar__foot" onClick={() => setOpen(false)}>
         <AccountMenu />
-        <span>{footnote}</span>
       </div>
 
       {/* Choosing a view closes the list, the one already shown included. */}

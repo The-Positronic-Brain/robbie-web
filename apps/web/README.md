@@ -17,8 +17,12 @@ Sign in with a username and password, or choose a password with the setup code a
 gave you (core ADR 0026). The server address is the one the page is served from. Pasting a token
 from `pnpm dev:token alice` remains as a developer option.
 
-Owners and admins of the organization manage accounts under **People**; that gives no access to
-anybody's spaces. **Spaces** holds your private space and the shared ones.
+Owners and admins of the installation manage accounts under **People**; that gives no access to
+anybody's Personal notes. **Organizations** holds what is Personal and the shared organizations (a
+household, a company, a club; a _space_ in the API), where you invite people by username.
+
+**Pair a device**, under My account, shows a QR code and the same code as text for five minutes.
+The QR carries the address this client talks to, so there is none for `localhost`.
 
 ## The standing rail
 
@@ -45,7 +49,7 @@ claims, use `<Claim>` and it will be consistent for free.
 
 ```bash
 pnpm exec playwright install chromium
-# Accounts, people and spaces, against stubbed responses. No Brain Server needed.
+# Accounts, organizations, graph and pairing, against stubbed responses. No Brain Server needed.
 pnpm test:e2e:accounts
 # Smoke tests against a real Brain Server. ROBBIE_TOKEN comes from `pnpm -s dev:token alice`,
 # run in your checkout of the core repository; without it they are skipped.

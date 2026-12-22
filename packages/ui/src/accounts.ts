@@ -29,13 +29,20 @@ export const updatePerson = (
 export const issueSetupCode = (client: RobbieClient, userId: string) =>
   client.issueSetupCode(userId);
 
-// Shared spaces.
+// Organizations: the shared spaces.
 export const invitablePeople = (client: RobbieClient) => client.people();
-export const createSpace = (client: RobbieClient, name: string, kind: 'project' | 'home') =>
-  client.createSpace({ name, kind });
+export const createSpace = (client: RobbieClient, name: string) =>
+  client.createSpace({ name, kind: 'project' });
 export const spaceMembers = (client: RobbieClient, spaceId: string) => client.spaceMembers(spaceId);
-export const addMember = (client: RobbieClient, spaceId: string, userId: string, role: SpaceRole) =>
-  client.addSpaceMember(spaceId, { user_id: userId, role });
+export const inviteByUsername = (
+  client: RobbieClient,
+  spaceId: string,
+  username: string,
+  role: SpaceRole,
+) =>
+  client.addSpaceMember(spaceId, { username, role } as unknown as Parameters<
+    RobbieClient['addSpaceMember']
+  >[1]); // Drop the cast when the published SDK takes `username`.
 export const setMemberRole = (
   client: RobbieClient,
   spaceId: string,

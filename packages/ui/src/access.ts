@@ -107,6 +107,21 @@ export function signInFailure(error: unknown, mode: 'password' | 'setup' | 'toke
   return 'Could not reach the server. Check the address and that it is running.';
 }
 
+/** What a failed invitation says. */
+export function inviteFailure(error: unknown): string {
+  const failure = (error ?? {}) as Failure;
+  if (failure.status === 404) {
+    return 'No account with that username was found. Ask them exactly how it is written.';
+  }
+  if (failure.status === 429) return throttledMessage(failure.problem?.retry_after_seconds);
+  if (failure.status === 403) return 'Only an owner can invite people.';
+  if (failure.status === 409) return 'They are already in this organization.';
+  if (failure.status === 400) {
+    return 'The server did not accept that. It may need updating to invite by username.';
+  }
+  return 'The invitation could not be sent. Try again.';
+}
+
 /** `192.168.1.20:8080` is how people write an address; the scheme is implied. */
 export function normalizeServerUrl(value: string): string {
   const trimmed = value.trim().replace(/\/+$/, '');

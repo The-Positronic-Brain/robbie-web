@@ -135,7 +135,7 @@ export const KIND_ENCODING: Record<NodeKind, KindEncoding> = {
   },
   entity: {
     label: 'Person, place or project',
-    help: 'Something claims name: a person, organisation, project or place.',
+    help: 'Something claims name: a person, company or group, project or place.',
     shape: 'circle',
     hue: 'entity',
     icon: 'tag',
@@ -145,7 +145,7 @@ export const KIND_ENCODING: Record<NodeKind, KindEncoding> = {
 
 export const ENTITY_ENCODING: Record<EntityType, { label: string; icon: IconName }> = {
   person: { label: 'Person', icon: 'user' },
-  organization: { label: 'Organisation', icon: 'building-2' },
+  organization: { label: 'Company or group', icon: 'building-2' },
   project: { label: 'Project', icon: 'folder-kanban' },
   place: { label: 'Place', icon: 'map-pin' },
   other: { label: 'Other', icon: 'tag' },

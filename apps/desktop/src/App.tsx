@@ -99,7 +99,7 @@ function Sidebar() {
   const unread = useUnreadCount();
 
   return (
-    <SideNav footnote={me?.organizations[0]?.name ?? ''}>
+    <SideNav>
       <p className="zone">The brain</p>
       <div className="nav">
         <NavItem to="/" end icon="home" label="Home" />
@@ -112,6 +112,7 @@ function Sidebar() {
         <NavItem to="/graph" icon="graph" label="Belief map" />
         <NavItem to="/entities" icon="entities" label="Entities" />
         <NavItem to="/audit" icon="audit" label="Audit" />
+        <NavItem to="/spaces" icon="organizations" label="Organizations" />
       </div>
 
       <p className="zone">This computer</p>

@@ -98,6 +98,7 @@ export class BrainStub {
   sessions = new Map<string, string>();
   codes = new Map<string, string>();
   throttle = false;
+  devices: Record<string, unknown>[] = [];
   /** A server with the unified notes and mission links; without it those routes are 404. */
   household = false;
   notes: StubNote[] = [];
@@ -562,7 +563,15 @@ export class BrainStub {
           next_cursor: null,
         });
       }
-      if (method === 'POST') space.members[String(body?.user_id)] = body?.role as never;
+      if (method === 'POST') {
+        if (this.throttle) return problem(429, 'Too many', { retry_after_seconds: 600 });
+        const invited = this.people.find((p) =>
+          body?.username ? p.username === body.username : p.id === body?.user_id,
+        );
+        if (!invited) return problem(404, 'No such person.');
+        if (space.members[invited.id]) return problem(409, 'Already a member.');
+        space.members[invited.id] = body?.role as never;
+      }
       if (method === 'PATCH') space.members[member[3]!] = body?.role as never;
       if (method === 'DELETE') delete space.members[member[3]!];
       return send(204);
@@ -649,9 +658,38 @@ export class BrainStub {
       return send(200, { items: this.voiceNotes, next_cursor: null });
     }
     if (path === '/v1/notifications') return send(200, { items: [], unread_count: 0 });
-    if (path === '/v1/devices') return send(200, { items: [] });
+    if (path === '/v1/devices') return send(200, { items: this.devices });
     if (path === '/v1/devices/enrollments') {
-      return send(201, { code: 'PAIR-1234', expires_at: '2026-12-22T10:00:00Z' });
+      this.issued += 1;
+      return send(201, {
+        code: this.issued > 2 ? `PAIR-${this.issued}` : 'PAIR-1234',
+        expires_at: '2026-12-22T10:00:00Z',
+      });
+    }
+    // One accepted claim and the person it names in every space, never shared between two.
+    if (path === '/v1/graph') {
+      const drawn = mine.filter((space) => asked.includes(space.id));
+      const node = (id: string, kind: string, label: string, space_id: string) => ({
+        id,
+        kind,
+        label,
+        space_id,
+        detail: kind === 'entity' ? 'person' : null,
+        at: null,
+      });
+      return send(200, {
+        nodes: drawn.flatMap((space) => [
+          node(`c-${space.id}`, 'claim', `The ${space.name} plan is agreed`, space.id),
+          node(`e-${space.id}`, 'entity', 'Mariana', space.id),
+        ]),
+        edges: drawn.map((space) => ({
+          source: `c-${space.id}`,
+          target: `e-${space.id}`,
+          kind: 'mentions',
+          detail: null,
+        })),
+        truncated: false,
+      });
     }
     return problem(404, 'Not stubbed.');
   }

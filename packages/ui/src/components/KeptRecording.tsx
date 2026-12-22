@@ -46,7 +46,7 @@ export function KeptRecording({
           onSend(audio);
         }}
       >
-        {destination ? `Save to ${destination}` : 'Choose a space first'}
+        {destination ? `Save to ${destination}` : 'Choose where to save first'}
       </button>
       <button type="button" className="btn btn--small" onClick={discard}>
         Discard

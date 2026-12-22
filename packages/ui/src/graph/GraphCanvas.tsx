@@ -18,7 +18,6 @@ import {
   pickInDirection,
   cycle,
   truncateLabel,
-  wrapLabel,
   type Filters,
   type GEdge,
   type GNode,
@@ -28,9 +27,31 @@ import {
   type View,
   visibleIds,
 } from './model.ts';
-import { boundsOf, fitCamera, layoutGraph, type Point } from './layout.ts';
-import { readTheme, type GraphTheme } from './theme.ts';
+import {
+  GROUP_NAME_HEIGHT,
+  NARROW_LABEL,
+  fitFootprints,
+  footprints,
+  groupNameBox,
+  groupNameWidth,
+  labelBlock,
+  placeLabel,
+  sizeScale,
+  type Box,
+  type LabelBlock,
+} from './labels.ts';
+import { layoutClusters, layoutGraph, type Point } from './layout.ts';
+import { onColor, organizationHue, readTheme, type GraphTheme } from './theme.ts';
 import { drawIcon } from './icons.ts';
+
+/** One organization of the picture that shows them all. */
+export interface GraphGroup {
+  /** The space id its points carry. */
+  id: string;
+  name: string;
+  /** Its colour in the palette; null for Personal. */
+  slot: number | null;
+}
 
 export interface GraphCanvasHandle {
   zoomBy(factor: number): void;
@@ -50,6 +71,8 @@ interface Props {
   onExpand(id: string): void;
   onToggleExpand(id: string): void;
   onBack(): void;
+  /** Given when several organizations are drawn: colour is then the organization's. */
+  groups?: readonly GraphGroup[] | undefined;
   /** Bumped by the parent when the picture should be re-fitted (a new focus, a reset). */
   fitSignal: number;
 }
@@ -73,6 +96,9 @@ interface BadgeRect {
   h: number;
 }
 
+const groupOf = (groups: readonly GraphGroup[] | undefined, spaceId: string) =>
+  groups?.find((group) => group.id === spaceId);
+
 const FONT = '12px Inter, "Segoe UI", system-ui, sans-serif';
 const FONT_STRONG = '600 13px Inter, "Segoe UI", system-ui, sans-serif';
 const ANIMATION_MS = 320;
@@ -81,9 +107,6 @@ const DOUBLE_TAP_MS = 320;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** The screen-space size of a point: grows with zoom, but not as fast as the layout does. */
-const sizeScale = (k: number) => clamp(k ** 0.85, 0.42, 1.7);
 
 function shapePath(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: number, r: number) {
   ctx.beginPath();
@@ -152,9 +175,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
     raf: 0,
     size: { width: 800, height: 560 },
     dpr: 1,
-    labelCache: new Map<string, string[]>(),
+    labelCache: new Map<string, LabelBlock[]>(),
     dirty: true,
     fitPending: true,
+    /** True until the person moves the picture: while it is, a new size is fitted again. */
+    autoFit: true,
     lastData: null as GraphData | null,
   });
   live.current.props = props;
@@ -182,6 +207,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
   const setCamera = useCallback(
     (to: Camera, animate: boolean) => {
       const s = live.current;
+      s.autoFit = false;
       if (animate && !reducedMotion()) {
         s.camTween = { from: { ...s.cam }, to, start: performance.now() };
       } else {
@@ -196,14 +222,31 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
   const fitToVisible = useCallback(
     (animate: boolean) => {
       const s = live.current;
-      const pts: Point[] = [];
-      for (const id of liveVisible.current.visible) {
+      const ctx = canvasRef.current?.getContext('2d');
+      if (!ctx) return;
+      const { data, groups } = s.props;
+      const points = [...liveVisible.current.visible].flatMap((id) => {
+        const node = data.byId.get(id);
         const p = s.target.get(id);
-        if (p) pts.push(p);
-      }
-      const bounds = boundsOf(pts, 70);
-      if (!bounds) return;
-      setCamera(fitCamera(bounds, s.size, { min: 0.12, max: 1.25 }), animate);
+        return node && p
+          ? [{ ...p, r: nodeRadius(node), label: node.label, group: node.spaceId }]
+          : [];
+      });
+      if (points.length === 0) return;
+      const measureIn = (font: string) => (text: string) => {
+        ctx.font = font;
+        return ctx.measureText(text).width;
+      };
+      // Clear of the zoom buttons at the side and the legend button below.
+      const margins = { left: 8, right: 56, top: 8, bottom: 48 };
+      const camera = fitFootprints(
+        footprints(points, groups, measureIn(FONT), measureIn(FONT_STRONG)),
+        s.size,
+        margins,
+        { min: 0.12, max: 1.25 },
+      );
+      setCamera(camera, animate);
+      s.autoFit = true;
     },
     [setCamera],
   );
@@ -227,7 +270,28 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
       const p = s.world.get(n.id);
       if (p) previous.set(n.id, p);
     }
-    const laidOut = layoutGraph(nodes, edges, previous);
+    // Measured here too: the first picture is fitted before the resize observer has spoken.
+    const box = wrapRef.current?.getBoundingClientRect();
+    if (box?.width) {
+      s.size = { width: Math.max(box.width, 200), height: Math.max(box.height, 200) };
+    }
+    const groups = live.current.props.groups;
+    let laidOut: Map<string, Point>;
+    if (groups) {
+      // Wide screens put the clusters side by side, narrow ones one under another.
+      const aspect = s.size.width / s.size.height;
+      const present = new Set(nodes.map((n) => data.byId.get(n.id)!.spaceId));
+      const columns = clamp(Math.round(Math.sqrt(present.size * aspect)), 1, present.size || 1);
+      laidOut = layoutClusters(
+        nodes.map((n) => ({ ...n, group: data.byId.get(n.id)!.spaceId })),
+        edges,
+        previous,
+        groups.map((g) => g.id),
+        columns,
+      );
+    } else {
+      laidOut = layoutGraph(nodes, edges, previous);
+    }
     const wasEmpty = s.target.size === 0;
     for (const [id, p] of laidOut) s.world.set(id, p);
 
@@ -292,6 +356,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
       canvas.style.width = `${s.size.width}px`;
       canvas.style.height = `${s.size.height}px`;
       setSize(s.size);
+      if (s.autoFit) fitToVisible(false);
       requestDraw();
     };
     const observer = new ResizeObserver(resize);
@@ -310,7 +375,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
       cancelAnimationFrame(live.current.raf);
       live.current.raf = 0;
     };
-  }, [requestDraw]);
+  }, [requestDraw, fitToVisible]);
 
   useEffect(() => requestDraw(), [selectedId, hoverId, focusId, requestDraw]);
 
@@ -492,9 +557,13 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
     nodes.sort((a, b) => Number(lit.has(a.node.id)) - Number(lit.has(b.node.id)) || a.r - b.r);
     s.drawn = [];
     s.badges = [];
+    const { groups: organizations } = s.props;
     for (const { node, p, r } of nodes) {
       const dim = dimming && !lit.has(node.id);
+      const group = groupOf(organizations, node.spaceId);
+      const fill = group ? organizationHue(theme.dark, group.slot) : undefined;
       drawNode(ctx, theme, node, p.x, p.y, r, {
+        fill,
         dim,
         selected: node.id === selectedId,
         hovered: node.id === s.hoverId,
@@ -517,7 +586,68 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
       focusId,
       cam.k,
       s.labelCache,
+      // A label covers neither a cluster's name nor a point.
+      [
+        ...controls(),
+        ...drawGroupNames(ctx, theme, organizations, pos, rOf),
+        ...nodes.map(({ p, r }) => ({ x: p.x - r, y: p.y - r, w: 2 * r, h: 2 * r })),
+      ],
     );
+  }
+
+  /** Each cluster's name above it, so that colour is never what tells them apart alone. */
+  function drawGroupNames(
+    ctx: CanvasRenderingContext2D,
+    theme: GraphTheme,
+    groups: readonly GraphGroup[] | undefined,
+    pos: (id: string) => Point | undefined,
+    rOf: (node: GNode) => number,
+  ): Box[] {
+    const placed: Box[] = [];
+    const { data } = live.current.props;
+    for (const group of groups ?? []) {
+      const points = [...liveVisible.current.visible].flatMap((id) => {
+        const node = data.byId.get(id)!;
+        const p = node.spaceId === group.id ? pos(id) : undefined;
+        return p ? [{ ...p, r: rOf(node) }] : [];
+      });
+      ctx.save();
+      ctx.font = FONT_STRONG;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const width = groupNameWidth(group.name, (t) => ctx.measureText(t).width);
+      const box = groupNameBox(points, width, live.current.size);
+      if (box) {
+        const { x, y, w, h } = box;
+        roundedRect(ctx, x, y, w, h, GROUP_NAME_HEIGHT / 2);
+        ctx.fillStyle = theme.surface;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = organizationHue(theme.dark, group.slot);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x + 14, y + h / 2, 5, 0, Math.PI * 2);
+        ctx.fillStyle = organizationHue(theme.dark, group.slot);
+        ctx.fill();
+        ctx.fillStyle = theme.ink;
+        ctx.fillText(truncateLabel(group.name, 30), x + 24, y + h / 2 + 0.5);
+        placed.push(box);
+      }
+      ctx.restore();
+    }
+    return placed;
+  }
+
+  /** The controls lying over the picture, in its own coordinates. */
+  function controls(): Box[] {
+    const canvas = canvasRef.current!.getBoundingClientRect();
+    const over = wrapRef.current!.parentElement!.querySelectorAll(
+      '.graph-controls, .graph-legend-toggle',
+    );
+    return [...over].map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x - canvas.x, y: rect.y - canvas.y, w: rect.width, h: rect.height };
+    });
   }
 
   function drawLabels(
@@ -530,7 +660,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
     hoverId: string | null,
     focusId: string | null,
     k: number,
-    cache: Map<string, string[]>,
+    cache: Map<string, LabelBlock[]>,
+    placed: Box[],
   ) {
     const rank = (id: string) =>
       id === selectedId ? 0 : id === hoverId ? 1 : id === focusId ? 2 : lit.has(id) ? 3 : 4;
@@ -543,7 +674,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
           a.node.id.localeCompare(b.node.id),
       );
     const budget = dimming ? 40 : k < 0.3 ? 10 : k < 0.5 ? 22 : k < 0.8 ? 40 : 70;
-    const placed: { x: number; y: number; w: number; h: number }[] = [];
     let shown = 0;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
@@ -551,37 +681,21 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
       const strong = rank(node.id) <= 2;
       if (!strong && shown >= budget) break;
       ctx.font = strong ? FONT_STRONG : FONT;
-      const maxWidth = strong ? 230 : 150;
       const cacheKey = `${node.id}|${strong}`;
-      let lines = cache.get(cacheKey);
-      if (!lines) {
-        lines = wrapLabel(
-          truncateLabel(node.label, strong ? 160 : 70),
-          maxWidth,
-          strong ? 3 : 2,
-          (t) => ctx.measureText(t).width,
-        );
-        cache.set(cacheKey, lines);
+      let blocks = cache.get(cacheKey);
+      if (!blocks) {
+        const measure = (t: string) => ctx.measureText(t).width;
+        blocks = [
+          labelBlock(node.label, strong, measure),
+          labelBlock(node.label, strong, measure, NARROW_LABEL.width, NARROW_LABEL.lines),
+        ];
+        cache.set(cacheKey, blocks);
       }
-      const lineH = strong ? 16 : 14.5;
-      const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12;
-      const h = lines.length * lineH + 6;
-      // Below the point first, then above, right, left: the first spot nothing else claims.
-      const spots = [
-        { x: p.x - w / 2, y: p.y + r + 6 },
-        { x: p.x - w / 2, y: p.y - r - 6 - h },
-        { x: p.x + r + 8, y: p.y - h / 2 },
-        { x: p.x - r - 8 - w, y: p.y - h / 2 },
-      ];
-      const free = (q: { x: number; y: number }) =>
-        !placed.some((o) => q.x < o.x + o.w && q.x + w > o.x && q.y < o.y + o.h && q.y + h > o.y);
-      const spot = spots.find(free) ?? (strong ? spots[0]! : null);
-      if (!spot) continue;
-      const { x, y } = spot;
-      const box = { x, y, w, h };
-      if (x + w < 0 || x > live.current.size.width || y + h < 0 || y > live.current.size.height)
-        continue;
-      placed.push(box);
+      const at = placeLabel({ ...p, r }, blocks, live.current.size, placed, strong);
+      if (!at) continue;
+      const { x, y, w, h } = at.box;
+      const { lines, lineH } = at.block;
+      placed.push(at.box);
       shown++;
       ctx.save();
       ctx.globalAlpha = 0.9;
@@ -699,6 +813,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
         gesture.current.moved += Math.abs(dx) + Math.abs(dy);
         if (gesture.current.moved > 4) {
           s.camTween = null;
+          s.autoFit = false;
           s.cam = { ...s.cam, x: s.cam.x + dx, y: s.cam.y + dy };
           requestDraw();
         }
@@ -901,6 +1016,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, Props>(function GraphCa
           <>
             <strong>{describeNode(hovered).split(':')[0]}</strong>
             {hovState ? <span className="graph-tip__state"> · {hovState}</span> : null}
+            {groupOf(props.groups, hovered.spaceId) ? (
+              <span> · {groupOf(props.groups, hovered.spaceId)!.name}</span>
+            ) : null}
             <p>{truncateLabel(hovered.label, 220)}</p>
             <small>
               {hovered.degree} connection{hovered.degree === 1 ? '' : 's'}
@@ -998,11 +1116,17 @@ function drawNode(
   x: number,
   y: number,
   r: number,
-  flags: { dim: boolean; selected: boolean; hovered: boolean; focus: boolean },
+  flags: {
+    fill: string | undefined;
+    dim: boolean;
+    selected: boolean;
+    hovered: boolean;
+    focus: boolean;
+  },
 ) {
   const enc = KIND_ENCODING[node.kind];
-  const colour = theme.hue[enc.hue];
-  const on = theme.onHue[enc.hue];
+  const colour = flags.fill ?? theme.hue[enc.hue];
+  const on = flags.fill ? onColor(flags.fill) : theme.onHue[enc.hue];
   const state = node.state ?? 'held';
   const outline = STATE_ENCODING[state].outline;
   ctx.save();

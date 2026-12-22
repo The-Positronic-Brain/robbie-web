@@ -46,11 +46,14 @@ const bridgeFetch =
     });
   };
 
+/** Which server each client's session is with. */
+const servers = new WeakMap<RobbieClient, string>();
+
 /** A client for the session Rust just reported, or null when it reports none. */
 function clientFor(status: SessionStatus, onExpired: () => void): RobbieClient | null {
   const { connected, base_url: baseUrl, organization_id: organizationId, session } = status;
   if (!connected || !baseUrl || !organizationId) return null;
-  return bindSession(
+  const client = bindSession(
     new RobbieClient({
       // Only the origin is used, to turn paths into absolute URLs. The request itself is made
       // by the Rust side against the server it holds credentials for.
@@ -60,6 +63,8 @@ function clientFor(status: SessionStatus, onExpired: () => void): RobbieClient |
     }),
     session,
   );
+  servers.set(client, baseUrl);
+  return client;
 }
 
 async function signOut(): Promise<void> {
@@ -108,6 +113,8 @@ let listening = 0;
 export const desktopSessionAdapter: SessionAdapter = {
   // Recordings do not go through the SDK here: the credential is in Rust, so the bytes are too.
   voice: desktopVoiceTransport,
+
+  serverUrl: (client) => servers.get(client) ?? null,
 
   async restore(onExpired) {
     return clientFor(await bridge.sessionStatus(), onExpired);

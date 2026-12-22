@@ -31,8 +31,7 @@ export function Search() {
           <div>
             <h1>Search</h1>
             <p className="muted measure" style={{ marginTop: 'var(--s2)' }}>
-              Searches only the spaces you can reach, and every result carries the passage it
-              matched.
+              Searches only what you can reach, and every result carries the passage it matched.
             </p>
           </div>
         </div>
@@ -79,7 +78,7 @@ export function Search() {
           title="No matches"
           glyph={<Glyph shape="square" tone="claim" outline="dotted" icon={SearchIcon} size={52} />}
         >
-          Nothing in your spaces matches that. Try fewer words, or capture the source first.
+          Nothing you can read matches that. Try fewer words, or capture the source first.
         </Empty>
       ) : (
         <Panel title="Results" count={results.hits.length}>

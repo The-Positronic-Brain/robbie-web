@@ -87,7 +87,7 @@ function Sidebar() {
   const unread = useUnreadCount();
 
   return (
-    <SideNav footnote={me?.organizations[0]?.name ?? ''}>
+    <SideNav>
       <div className="nav">
         <NavItem to="/" end icon="home" label="Home" />
         <NavItem to="/review" icon="review" label="Review" count={pending} />
@@ -107,9 +107,10 @@ function Sidebar() {
         <NavItem to="/graph" icon="graph" label="Belief map" />
         <NavItem to="/entities" icon="entities" label="Entities" />
         <NavItem to="/audit" icon="audit" label="Audit" />
+        <NavItem to="/spaces" icon="organizations" label="Organizations" />
       </div>
 
-      {/* Which spaces this session can reach. Scope is explicit in the API (§3.6), so it is
+      {/* What this session can read. Scope is explicit in the API (§3.6), so it is
           explicit here too: a reader should never have to guess what a search covered. */}
       {me && me.spaces.length > 0 ? (
         <div className="sidebar__scope">

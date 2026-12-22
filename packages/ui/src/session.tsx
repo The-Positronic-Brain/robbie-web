@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import type { RobbieClient, MeResponse } from '@robbie-brain/sdk';
+import { PERSONAL_NAME } from './organizations.ts';
 import { sdkVoiceTransport, type VoiceTransport } from './voice';
 
 /**
@@ -87,6 +88,8 @@ export interface SessionAdapter {
    * bridge instead. Omitted, the SDK transport is used.
    */
   voice?: VoiceTransport;
+  /** The server this client really talks to, where that is not the page's own origin. */
+  serverUrl?(client: RobbieClient): string | null;
 }
 
 interface SessionValue {
@@ -110,11 +113,21 @@ interface SessionValue {
   /** Subscribe to changes in the current scope. Returns a no-op when unsupported. */
   subscribe: (onChange: (change: ChangeNotification) => void) => () => void;
   voice: VoiceTransport;
+  /** The address of the server this session talks to, or '' while there is none. */
+  serverUrl: string;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
 
 const ENDED = 'Your session ended. Sign in again.';
+/** A person's own space is called Personal on every screen, whatever the server named it. */
+const presented = (me: MeResponse): MeResponse => ({
+  ...me,
+  spaces: me.spaces.map((space) =>
+    space.kind === 'personal' ? { ...space, name: PERSONAL_NAME } : space,
+  ),
+});
+
 const isUnauthorized = (cause: unknown) => (cause as { status?: number } | null)?.status === 401;
 
 export function SessionProvider({
@@ -155,7 +168,7 @@ export function SessionProvider({
 
   const show = useCallback((response: MeResponse) => {
     shown.current = true;
-    setMe(response);
+    setMe(presented(response));
     setStatus('ready');
     setError(null);
   }, []);
@@ -249,7 +262,7 @@ export function SessionProvider({
     if (!client) return;
     const ticket = current.current;
     const response = await client.me();
-    if (current.current === ticket) setMe(response);
+    if (current.current === ticket) setMe(presented(response));
   }, [client]);
 
   const spaceIds = useMemo(() => me?.spaces.map((space) => space.id) ?? [], [me]);
@@ -264,6 +277,12 @@ export function SessionProvider({
   );
 
   const voice = adapter.voice ?? sdkVoiceTransport;
+
+  const serverUrl = client
+    ? adapter.serverUrl
+      ? (adapter.serverUrl(client) ?? '')
+      : window.location.origin
+    : '';
 
   const value: SessionValue = useMemo(
     () => ({
@@ -281,6 +300,7 @@ export function SessionProvider({
       refreshMe,
       subscribe,
       voice,
+      serverUrl,
     }),
     [
       client,
@@ -297,6 +317,7 @@ export function SessionProvider({
       refreshMe,
       subscribe,
       voice,
+      serverUrl,
     ],
   );
 

@@ -31,6 +31,34 @@ export const DARK_HUES: Record<Hue, string> = {
   entity: '#D474A8',
 };
 
+/**
+ * One colour per organization, by its place in the list (`organizations.ts`). Checked with the
+ * dataviz palette validator on both surfaces of each theme: every check passes for neighbours in
+ * the list, and for all pairs among the first four. The name is always written beside them.
+ */
+export const LIGHT_ORGANIZATIONS = [
+  '#6a4ce2',
+  '#a23b72',
+  '#7a6a12',
+  '#0f9d9a',
+  '#7b1fa2',
+  '#558b2f',
+];
+export const DARK_ORGANIZATIONS = [
+  '#9887ef',
+  '#d55181',
+  '#a3a32a',
+  '#00a3b5',
+  '#ab47bc',
+  '#008300',
+];
+export const PERSONAL_HUES = { light: '#53627a', dark: '#a9b4c7' };
+
+export const organizationHue = (dark: boolean, slot: number | null): string => {
+  if (slot === null) return dark ? PERSONAL_HUES.dark : PERSONAL_HUES.light;
+  return (dark ? DARK_ORGANIZATIONS : LIGHT_ORGANIZATIONS)[slot]!;
+};
+
 export interface GraphTheme {
   dark: boolean;
   hue: Record<Hue, string>;

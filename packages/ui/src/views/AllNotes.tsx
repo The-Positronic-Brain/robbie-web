@@ -197,7 +197,7 @@ export function AllNotes() {
           {list.items.length === 0 ? (
             <Empty title={q || kind || view.scope ? 'No notes match' : 'No notes yet'}>
               {q || kind || view.scope
-                ? 'Try other words, or show all kinds and spaces.'
+                ? 'Try other words, or show all kinds and places.'
                 : 'Record or write one; it shows up here.'}
             </Empty>
           ) : (

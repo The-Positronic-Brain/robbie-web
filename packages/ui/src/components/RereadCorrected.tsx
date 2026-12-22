@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { writableSpaces } from '../access';
+import { orderSpaces } from '../organizations.ts';
 import { rereadAll, rereadWords } from '../corrected';
 import { useClient, useSession } from '../session';
 import { ErrorNote } from './Bits';
@@ -14,7 +15,7 @@ export function RereadCorrected({
 }) {
   const { client } = useClient();
   const { me } = useSession();
-  const spaces = writableSpaces(me?.spaces ?? []);
+  const spaces = orderSpaces(writableSpaces(me?.spaces ?? []));
   const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
@@ -57,7 +58,7 @@ export function RereadCorrected({
         {spaces.length > 1 ? (
           <select
             className="select"
-            aria-label="Space to refresh"
+            aria-label="Where to refresh"
             value={space.id}
             disabled={busy}
             onChange={(event) => {

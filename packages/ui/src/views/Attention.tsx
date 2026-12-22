@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AttentionPreferences, Device, Notification } from '@robbie-brain/sdk';
 import { useClient, useSession } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
+import { Pairing } from '../components/Pairing';
 import { Bell } from 'lucide-react';
 import { Glyph } from '../components/Glyph';
 
@@ -348,9 +349,6 @@ export function DevicesPanel() {
   const { client } = useClient();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [code, setCode] = useState<{ code: string; expires_at: string } | null>(null);
-  const [pending, setPending] = useState(false);
-
   const load = useCallback(() => {
     client
       .devices()
@@ -364,37 +362,9 @@ export function DevicesPanel() {
   };
 
   return (
-    <Panel
-      title="Devices"
-      action={
-        <button
-          className="btn btn--small"
-          disabled={pending}
-          onClick={() => {
-            setPending(true);
-            client
-              .createDeviceEnrollment({ label: 'New device' })
-              .then(setCode)
-              .catch(setError)
-              .finally(() => setPending(false));
-          }}
-        >
-          Pair a device
-        </button>
-      }
-    >
+    <Panel title="Devices">
+      <Pairing onDevices={setDevices} />
       <ErrorNote error={error} />
-      {code ? (
-        <div className="stack--tight stack">
-          <p className="muted">
-            Type this into the app’s pairing screen. It works once, and expires at{' '}
-            {new Date(code.expires_at).toLocaleTimeString()}.
-          </p>
-          <p className="mono" style={{ fontSize: '1.4rem', letterSpacing: '0.08em' }}>
-            {code.code}
-          </p>
-        </div>
-      ) : null}
 
       {devices === null ? (
         error ? null : (

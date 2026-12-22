@@ -1,5 +1,5 @@
 /**
- * Spaces on screen: where something will be saved, which ones a list shows, and the label that
+ * Organizations and Personal on screen: where something will be saved, which ones a list shows, and the label that
  * says where a row lives. Two different things on purpose: filtering a list never changes where
  * the next note goes.
  */
@@ -7,13 +7,34 @@ import { useId, useMemo, useState } from 'react';
 import { Lock, Users } from 'lucide-react';
 import { useSession } from '../session';
 import { resolveDestination, writableSpaces, type Space } from '../access';
+import { colourSlot, colourVariable, orderSpaces } from '../organizations.ts';
 
-export const SpaceIcon = ({ kind, size = 14 }: { kind: string; size?: number }) =>
+export const SpaceIcon = ({
+  kind,
+  size = 14,
+  colour,
+}: {
+  kind: string;
+  size?: number;
+  colour?: string | undefined;
+}) =>
   kind === 'personal' ? (
-    <Lock size={size} aria-hidden="true" />
+    <Lock size={size} aria-hidden="true" color={colour} />
   ) : (
-    <Users size={size} aria-hidden="true" />
+    <Users size={size} aria-hidden="true" color={colour} />
   );
+
+/** The mark of an organization's colour. Its name is always written next to it. */
+export function OrganizationDot({ spaceId }: { spaceId: string }) {
+  const { me } = useSession();
+  return (
+    <span
+      className="orgdot"
+      aria-hidden="true"
+      style={{ background: colourVariable(colourSlot(me?.spaces ?? [], spaceId)) }}
+    />
+  );
+}
 
 const optionLabel = (space: Space) =>
   `${space.name} (${space.kind === 'personal' ? 'only you' : 'shared'})`;
@@ -22,7 +43,7 @@ const optionLabel = (space: Space) =>
 export function useDestination() {
   const { me } = useSession();
   const [chosen, setSpaceId] = useState<string | null>(null);
-  const spaces = writableSpaces(me?.spaces ?? []);
+  const spaces = orderSpaces(writableSpaces(me?.spaces ?? []));
   const spaceId = resolveDestination(me?.spaces ?? [], chosen);
   const space = spaces.find((s) => s.id === spaceId) ?? null;
   return { spaces, spaceId, space, setSpaceId };
@@ -66,7 +87,7 @@ export function Destination({
         required
         onChange={(event) => setSpaceId(event.target.value)}
       >
-        {spaceId ? null : <option value="">Choose a space…</option>}
+        {spaceId ? null : <option value="">Choose where to save…</option>}
         {spaces.map((option) => (
           <option key={option.id} value={option.id}>
             {optionLabel(option)}
@@ -89,7 +110,7 @@ export function useViewScope() {
 export function SpaceFilter({ view }: { view: ReturnType<typeof useViewScope> }) {
   const { me } = useSession();
   const id = useId();
-  const spaces = me?.spaces ?? [];
+  const spaces = orderSpaces(me?.spaces ?? []);
   if (spaces.length < 2) return null;
   return (
     <div className="spacefilter">
@@ -100,7 +121,7 @@ export function SpaceFilter({ view }: { view: ReturnType<typeof useViewScope> })
         value={view.scope}
         onChange={(event) => view.setScope(event.target.value)}
       >
-        <option value="">All spaces</option>
+        <option value="">All</option>
         {spaces.map((space) => (
           <option key={space.id} value={space.id}>
             {space.name}
@@ -111,7 +132,7 @@ export function SpaceFilter({ view }: { view: ReturnType<typeof useViewScope> })
   );
 }
 
-/** Which space a row lives in. Nothing when there is only one to be in. */
+/** Which organization a row belongs to. Nothing when there is only one to be in. */
 export function SpaceTag({ spaceId }: { spaceId: string | null | undefined }) {
   const { me } = useSession();
   const spaces = me?.spaces ?? [];
@@ -119,8 +140,12 @@ export function SpaceTag({ spaceId }: { spaceId: string | null | undefined }) {
   if (!space || spaces.length < 2) return null;
   return (
     <span className="spacetag">
-      <SpaceIcon kind={space.kind} size={12} />
-      <span className="visually-hidden">Space: </span>
+      <SpaceIcon
+        kind={space.kind}
+        size={12}
+        colour={colourVariable(colourSlot(spaces, space.id))}
+      />
+      <span className="visually-hidden">Kept in: </span>
       {space.name}
     </span>
   );

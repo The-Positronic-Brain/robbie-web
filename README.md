@@ -57,10 +57,10 @@ filters, expansion, search, layout) is covered by `pnpm test`.
 
 ## Entities
 
-**Entities** (`/entities`, next to Graph) lists the people, places, projects and organisations
+**Entities** (`/entities`, next to Graph) lists the people, places, projects, companies and groups
 that your claims name, with their kind, how many claims mention them and their other names,
 and a filter over all of those names. Each can be renamed, given another name, merged into
-another entity of the same space (after a confirmation that says which name stays), or have one
+another entity of the same organization (after a confirmation that says which name stays), or have one
 of its other names separated again. When a rename or a new name collides with an existing
 entity, the server's 409 turns into an offer to merge the two instead of a dead end. Selecting
 an entity in the Graph links straight to it. Every change is reversible and is sent with one
@@ -70,7 +70,7 @@ a stateful stub of these endpoints.
 "Find names in older claims" asks the server to look for names in claims that have none yet,
 including names added since as another name. It runs in the background, creates and changes no
 claim, and says how many claims it queued (or that there was nothing to queue); "Refresh list"
-shows the result once a worker has finished. It only sends spaces the session can write to.
+shows the result once a worker has finished. It only sends organizations the session can write to.
 
 The web end-to-end suite skips itself without a live Brain Server; CI runs the build and the
 desktop suite.

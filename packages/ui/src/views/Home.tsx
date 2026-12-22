@@ -276,8 +276,8 @@ function AdministratorHome({ onNotebook }: { onNotebook: () => void }) {
         <div>
           <h1 className="home__headline">Hello, {me?.user.display_name}</h1>
           <p className="home__sub">
-            This account manages who can use Robbie. You can&rsquo;t see anyone&rsquo;s private
-            space.
+            This account manages who can use Robbie. You can&rsquo;t see anyone&rsquo;s Personal
+            notes.
           </p>
         </div>
       </header>
@@ -292,7 +292,7 @@ function AdministratorHome({ onNotebook }: { onNotebook: () => void }) {
             Manage people
           </Link>
           <Link className="btn" to="/spaces">
-            Spaces
+            Organizations
           </Link>
           <button type="button" className="btn" onClick={onNotebook}>
             Take notes with this account
@@ -756,8 +756,7 @@ export function CaptureDock({ onCaptured }: { onCaptured?: () => void }) {
       <div className="dock">
         <h2 className="dock__title">Capture</h2>
         <p className="muted">
-          This session can only read its spaces, so it cannot save notes. Ask for a role that can
-          write to one.
+          This session can only read, so it cannot save notes. Ask somebody for write access.
         </p>
       </div>
     );

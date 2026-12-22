@@ -194,7 +194,7 @@ export function FolderView() {
             {/* Naming the destination at the moment of disclosure. "Capture 3 files" does not
                 say where they go, and this is the last screen before they go there. */}
             <div className="disclose__where">
-              to {spaceName ?? 'no space chosen'} on {server ?? 'the Brain Server'}
+              to {spaceName ?? 'nowhere chosen yet'} on {server ?? 'the Brain Server'}
             </div>
           </div>
           <div className="row">
@@ -215,8 +215,8 @@ export function FolderView() {
         </p>
       ) : !space ? (
         <p className="muted" style={{ marginTop: 'var(--s5)' }}>
-          Choose a space for this folder in <Link to="/bridge">Authorised folders</Link> before
-          capturing. There is no default space (§3.5).
+          Choose where this folder is saved in <Link to="/bridge">Authorised folders</Link> before
+          capturing. There is no default (§3.5).
         </p>
       ) : null}
     </>

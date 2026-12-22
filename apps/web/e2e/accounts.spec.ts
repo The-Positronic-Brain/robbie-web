@@ -184,7 +184,7 @@ test('an administrator with no notes is led to People, and a code is shown once'
   await expect(note(page)).toHaveCount(0);
   await page.getByRole('link', { name: 'Manage people' }).click();
   await expect(
-    page.getByText('You manage accounts. You can’t see anyone’s private space.'),
+    page.getByText('You manage accounts. You can’t see anyone’s Personal notes.'),
   ).toBeVisible();
 
   await page.getByLabel('Name', { exact: true }).fill('Meridian Ruiz');
@@ -246,7 +246,10 @@ test('the destination defaults to the private space and filtering does not move 
   const destination = page.getByRole('combobox', { name: 'Save to' });
   await expect(destination).toHaveValue('s-lucia');
   // Meridian can only be read, so it is not somewhere to save.
-  await expect(destination.getByRole('option')).toHaveText(['Lucia (only you)', 'Porto (shared)']);
+  await expect(destination.getByRole('option')).toHaveText([
+    'Personal (only you)',
+    'Porto (shared)',
+  ]);
 
   await nav(page).getByRole('link', { name: 'Missions' }).click();
   await expect(page.locator('.spacetag').filter({ hasText: 'Porto' })).toBeVisible();
@@ -254,9 +257,7 @@ test('the destination defaults to the private space and filtering does not move 
   await expect(page.getByText('Lucia private plan')).toHaveCount(0);
   await expect(page.getByText('Porto launch')).toBeVisible();
   await page.getByRole('button', { name: 'New mission' }).click();
-  await expect(page.getByRole('combobox', { name: 'Which space keeps it?' })).toHaveValue(
-    's-lucia',
-  );
+  await expect(page.getByRole('combobox', { name: 'Where is it kept?' })).toHaveValue('s-lucia');
 
   await nav(page).getByRole('link', { name: 'Home' }).click();
   await note(page).fill('A private thought');
@@ -284,24 +285,48 @@ test('with no private space and several shared ones, a choice is required', asyn
   expect(brain.calledWith('POST', '/v1/captures')[0]!.body!.space_id).toBe('s-porto');
 });
 
-test('a shared space: create, invite with a warning, change, remove and leave', async ({
+test('an organization: create, invite by username with a warning, change, remove and leave', async ({
   page,
 }) => {
   await signIn(page, 'lucia');
-  await fromMenu(page, 'Spaces');
+  // The installation's own name is nobody's organization and is on no screen.
+  await expect(page.getByText('Halcyon', { exact: true })).toHaveCount(0);
+  await fromMenu(page, 'Organizations');
+  await expect(page.getByRole('heading', { name: 'Organizations', level: 1 })).toBeVisible();
   await expect(page.getByText('Only you', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText(/space/i);
 
-  await page.getByLabel('Name of the space').fill('Halcyon house');
-  await page.getByLabel('Kind').selectOption('home');
-  await page.getByRole('button', { name: 'Create space' }).click();
+  await expect(page.getByText('Your household, a company, a club.')).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill('Halcyon house');
+  await page.getByRole('button', { name: 'Create organization' }).click();
   const house = page.getByRole('region', { name: 'Halcyon house' });
-  await expect(house.getByText('People you add will see everything already')).toBeVisible();
+  await expect(house.getByText('People you invite will see everything already')).toBeVisible();
 
-  await house.getByLabel('Person').selectOption('u-ines');
-  await house.getByRole('button', { name: 'Add to space' }).click();
+  const username = house.getByLabel('Their username');
+  const invite = house.getByRole('button', { name: 'Invite' });
+  await username.fill('nobody');
+  await invite.click();
+  await expect(house.getByRole('alert')).toContainText('No account with that username');
+  await expect(username).toHaveValue('nobody');
+
+  brain.throttle = true;
+  await username.fill('ines');
+  await invite.click();
+  await expect(house.getByRole('alert')).toContainText(/Try again at .+, in about 10 minutes\./);
+  brain.throttle = false;
+
+  await username.fill(' Ines ');
+  await house.getByLabel('They').selectOption('reader');
+  await invite.click();
+  await expect(house.getByRole('status')).toHaveText('ines is now in Halcyon house.');
+  const added = brain.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/members'));
+  expect(added.at(-1)!.body).toEqual({ username: 'ines', role: 'reader' });
+
   const ines = house.getByRole('listitem', { name: 'Ines' });
-  await ines.getByRole('combobox', { name: 'Role of Ines' }).selectOption('reader');
-  await expect.poll(() => brain.spaces.at(-1)!.members['u-ines']).toBe('reader');
+  const access = ines.getByRole('combobox', { name: 'Access of Ines' });
+  await expect(access).toHaveValue('reader');
+  await access.selectOption('editor');
+  await expect.poll(() => brain.spaces.at(-1)!.members['u-ines']).toBe('editor');
   await ines.getByRole('button', { name: 'Remove' }).click();
   await house.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await expect(ines).toHaveCount(0);
@@ -309,9 +334,12 @@ test('a shared space: create, invite with a warning, change, remove and leave', 
   // Somebody who is not an owner can look and leave, not invite.
   const meridian = page.getByRole('region', { name: 'Meridian' });
   await expect(meridian.getByRole('listitem', { name: 'Mariana' })).toBeVisible();
-  await expect(meridian.getByRole('button', { name: 'Add to space' })).toHaveCount(0);
+  await expect(meridian.getByRole('button', { name: 'Invite' })).toHaveCount(0);
   await meridian.getByRole('button', { name: 'Leave Meridian' }).click();
-  await meridian.getByRole('alertdialog').getByRole('button', { name: 'Leave space' }).click();
+  await meridian
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Leave organization' })
+    .click();
   await expect(meridian).toHaveCount(0);
 });
 
@@ -501,7 +529,7 @@ test('at phone width the account menu is reachable and nothing scrolls sideways'
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await signIn(page, 'ines');
-  for (const target of ['People', 'Spaces', 'My account']) {
+  for (const target of ['People', 'Organizations', 'My account']) {
     await fromMenu(page, target);
     await expect(page.locator('h1')).toBeVisible();
     const overflow = await page.evaluate(

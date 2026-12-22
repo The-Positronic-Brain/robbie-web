@@ -8,6 +8,7 @@ import { ReviewActions } from '../views/Review';
 import { Wording } from '../components/Wording';
 import { STANDING_HELP, STANDING_LABEL, standingOf } from '../standing';
 import { ENTITY_KIND } from '../entity-kinds';
+import { colourVariable } from '../organizations.ts';
 import {
   EDGE_ENCODING,
   KIND_ENCODING,
@@ -30,6 +31,9 @@ interface Props {
   onToggleExpand(id: string): void;
   onClose(): void;
   onChanged(): void;
+  /** Named when the picture holds more than one. */
+  organization: string | undefined;
+  organizationSlot: number | null;
 }
 
 /**
@@ -49,6 +53,8 @@ export function Detail({
   onToggleExpand,
   onClose,
   onChanged,
+  organization,
+  organizationSlot,
 }: Props) {
   const { client, spaceIds } = useClient();
   const [provenance, setProvenance] = useState<ClaimProvenanceView | null>(null);
@@ -93,7 +99,7 @@ export function Detail({
     : null;
 
   return (
-    <aside className="graph-detail" aria-label="Selected point">
+    <aside className="graph-detail" id="graph-detail" tabIndex={-1} aria-label="Selected point">
       <header className="graph-detail__head">
         {nodeSwatchFor(node, 34)}
         <div>
@@ -113,6 +119,16 @@ export function Detail({
       </header>
 
       <p className="graph-detail__text">{node.label}</p>
+      {organization ? (
+        <p className="graph-detail__org">
+          <span
+            className="orgdot"
+            aria-hidden="true"
+            style={{ background: colourVariable(organizationSlot) }}
+          />
+          In {organization}
+        </p>
+      ) : null}
 
       <div className="apparatus">
         {node.detail && node.kind !== 'entity' ? (

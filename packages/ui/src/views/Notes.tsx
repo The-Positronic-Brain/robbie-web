@@ -41,7 +41,7 @@ export function TextComposer({ onSaved }: { onSaved?: () => void }) {
       <Load spaceId={spaceId} {...saved} />
     </div>
   ) : (
-    <p className="muted">This session cannot write into any space.</p>
+    <p className="muted">This session cannot save notes anywhere.</p>
   );
 }
 

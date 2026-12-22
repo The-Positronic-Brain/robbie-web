@@ -9,7 +9,13 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['accounts.spec.ts', 'notes.spec.ts', 'corrected.spec.ts'],
+  testMatch: [
+    'accounts.spec.ts',
+    'notes.spec.ts',
+    'corrected.spec.ts',
+    'graph.spec.ts',
+    'pairing.spec.ts',
+  ],
   timeout: 30_000,
   expect: { timeout: 5_000 },
   workers: 2,

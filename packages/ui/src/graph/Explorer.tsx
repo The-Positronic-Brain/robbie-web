@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { BeliefGraphView, ReviewQueueClaim } from '@robbie-brain/sdk';
 import {
   ArrowLeft,
@@ -9,6 +10,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Waypoints,
   X,
 } from 'lucide-react';
@@ -42,10 +44,15 @@ import {
   type View,
 } from './model.ts';
 import { themeFor, type GraphTheme } from './theme.ts';
-import { GraphCanvas, type GraphCanvasHandle } from './GraphCanvas';
+import { GraphCanvas, type GraphCanvasHandle, type GraphGroup } from './GraphCanvas';
+import { colourVariable } from '../organizations.ts';
 import { Detail } from './Detail';
 import { Legend } from './Legend';
 import { EdgeSwatch, GraphIcon, NodeSwatch } from './GraphIcon';
+
+/** Whether the current history entry is one a selection added. */
+const marked = () =>
+  Boolean((window.history.state as { usr?: { point?: boolean } | null } | null)?.usr?.point);
 
 interface TrailEntry {
   view: View;
@@ -74,10 +81,13 @@ export function GraphExplorer({
   graph,
   queue,
   onChanged,
+  groups,
 }: {
   graph: BeliefGraphView;
   queue: ReviewQueueClaim[];
   onChanged(): void;
+  /** The organizations, when more than one is drawn. */
+  groups?: readonly GraphGroup[] | undefined;
 }) {
   const theme = useTheme();
   const canvas = useRef<GraphCanvasHandle>(null);
@@ -97,6 +107,14 @@ export function GraphExplorer({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fitSignal, setFitSignal] = useState(0);
   const [legendOpen, setLegendOpen] = useState(false);
+  // On a phone the search field and the filters are folded away behind a button each.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const searchToggle = useRef<HTMLButtonElement>(null);
+  const filtersToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchBox.current?.focus();
+  }, [searchOpen]);
   const [query, setQuery] = useState('');
   const [resultIndex, setResultIndex] = useState(0);
   const [announcement, setAnnouncement] = useState('');
@@ -126,17 +144,44 @@ export function GraphExplorer({
     setFitSignal((n) => n + 1);
   }, []);
 
+  // Back clears the highlight, as it closes anything opened on a phone: the first selection
+  // leaves an entry in the history, and going back over it lets go.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const router = useRef({ location, navigate });
+  router.current = { location, navigate };
+  useEffect(() => {
+    // Heard from the window, which says so even when React batches the two locations into one.
+    const back = () => {
+      if (marked()) return;
+      setSelectedId(null);
+      setAnnouncement('');
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+
   const select = useCallback(
     (id: string | null) => {
       setSelectedId(id);
+      if (id && !marked()) {
+        const { location, navigate } = router.current;
+        navigate(
+          { pathname: location.pathname, search: location.search },
+          { state: { point: true } },
+        );
+      } else if (!id && marked()) {
+        router.current.navigate(-1);
+      }
       const node = id ? data.byId.get(id) : undefined;
+      const within = node && groups?.find((g) => g.id === node.spaceId)?.name;
       setAnnouncement(
         node
-          ? `${describeNode(node)}. ${node.degree} connection${node.degree === 1 ? '' : 's'}.`
+          ? `${describeNode(node)}${within ? `, in ${within}` : ''}. ${node.degree} connection${node.degree === 1 ? '' : 's'}.`
           : '',
       );
     },
-    [data],
+    [data, groups],
   );
 
   const focus = useCallback(
@@ -236,21 +281,40 @@ export function GraphExplorer({
   };
 
   const selected = selectedId ? data.byId.get(selectedId) : undefined;
+  // Escape from anywhere on the page, not only from the picture.
+  useEffect(() => {
+    if (!selected) return;
+    const clear = (event: KeyboardEvent) => {
+      const inField = (event.target as Element).closest?.('input, textarea, select, dialog');
+      if (event.key === 'Escape' && !event.defaultPrevented && !inField) select(null);
+    };
+    document.addEventListener('keydown', clear);
+    return () => document.removeEventListener('keydown', clear);
+  }, [selected, select]);
+  const organizationName = (spaceId: string) => groups?.find((g) => g.id === spaceId)?.name;
+  const filtersOff =
+    NODE_KINDS.length -
+    filters.kinds.size +
+    (CLAIM_STATES.length - filters.states.size) +
+    (EDGE_KINDS.length - filters.edges.size);
   const hubs = useMemo(
     () =>
       [...data.nodes].sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id)).slice(0, 6),
     [data],
   );
 
+  // With several organizations colour means which one, so a kind is told by shape and icon.
+  const hue = (kind: keyof GraphTheme['hue']) => (groups ? theme.inkMuted : theme.hue[kind]);
+  const onHue = (kind: keyof GraphTheme['hue']) => (groups ? theme.surface : theme.onHue[kind]);
   const style = {
-    '--g-claim': theme.hue.claim,
-    '--g-evidence': theme.hue.evidence,
-    '--g-mission': theme.hue.mission,
-    '--g-entity': theme.hue.entity,
-    '--g-on-claim': theme.onHue.claim,
-    '--g-on-evidence': theme.onHue.evidence,
-    '--g-on-mission': theme.onHue.mission,
-    '--g-on-entity': theme.onHue.entity,
+    '--g-claim': hue('claim'),
+    '--g-evidence': hue('evidence'),
+    '--g-mission': hue('mission'),
+    '--g-entity': hue('entity'),
+    '--g-on-claim': onHue('claim'),
+    '--g-on-evidence': onHue('evidence'),
+    '--g-on-mission': onHue('mission'),
+    '--g-on-entity': onHue('entity'),
     '--g-warning': theme.warning,
     '--g-critical': theme.critical,
     '--g-accent': theme.accent,
@@ -307,7 +371,22 @@ export function GraphExplorer({
           </ol>
         </nav>
 
-        <div className="graph-search" role="search">
+        <button
+          ref={searchToggle}
+          type="button"
+          className="graph-iconbtn graph-fold"
+          aria-label="Search the graph"
+          aria-expanded={searchOpen}
+          aria-controls="graph-search"
+          onClick={() => {
+            if (searchOpen) setQuery('');
+            setSearchOpen(!searchOpen);
+          }}
+        >
+          <Search size={18} aria-hidden="true" />
+        </button>
+
+        <div className="graph-search" id="graph-search" role="search" data-open={searchOpen}>
           <Search size={16} aria-hidden="true" />
           <input
             ref={searchBox}
@@ -331,6 +410,11 @@ export function GraphExplorer({
                 e.preventDefault();
                 pick(results[resultIndex]!);
               } else if (e.key === 'Escape') {
+                e.preventDefault();
+                if (!query && searchOpen) {
+                  setSearchOpen(false);
+                  searchToggle.current?.focus();
+                }
                 setQuery('');
               }
             }}
@@ -376,20 +460,54 @@ export function GraphExplorer({
 
         <div className="graph-stats" aria-live="polite">
           <span>
-            <strong>{visible.size}</strong> of {passingTotal} points · {shownEdges} lines
+            <strong>{visible.size}</strong> of {passingTotal} points
+            <span className="graph-stats__lines"> · {shownEdges} lines</span>
           </span>
           {visible.size < passingTotal ? (
             <button className="btn btn--small" onClick={showAll}>
               Show all
             </button>
           ) : null}
-          <button className="btn btn--small" onClick={toOverview}>
-            <Waypoints size={14} aria-hidden="true" /> Overview
+          <button
+            className="btn btn--small graph-stats__overview"
+            onClick={toOverview}
+            aria-label="Overview"
+          >
+            <Waypoints size={14} aria-hidden="true" /> <span>Overview</span>
           </button>
         </div>
+
+        <button
+          ref={filtersToggle}
+          type="button"
+          className="btn btn--small graph-fold graph-fold--filters"
+          aria-expanded={filtersOpen}
+          aria-controls="graph-filters"
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          <SlidersHorizontal size={16} aria-hidden="true" /> Filters
+          {filtersOff > 0 ? (
+            <span className="graph-fold__count">
+              {filtersOff}
+              <span className="visually-hidden"> active</span>
+            </span>
+          ) : null}
+        </button>
       </div>
 
-      <div className="graph-filters" role="group" aria-label="Filters">
+      <div
+        className="graph-filters"
+        id="graph-filters"
+        role="group"
+        aria-label="Filters"
+        data-open={filtersOpen}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !filtersOpen) return;
+          event.preventDefault();
+          setFiltersOpen(false);
+          filtersToggle.current?.focus();
+        }}
+      >
         <span className="graph-filters__label">Show</span>
         {NODE_KINDS.map((kind) =>
           chip(
@@ -439,6 +557,21 @@ export function GraphExplorer({
         </p>
       ) : null}
 
+      {groups ? (
+        <ul className="graph-orgs" aria-label="Organizations in this picture">
+          {groups.map((group) => (
+            <li key={group.id}>
+              <span
+                className="orgdot"
+                aria-hidden="true"
+                style={{ background: colourVariable(group.slot) }}
+              />
+              {group.name}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       <div className="graph-stage">
         <div className="graph-viewport">
           <GraphCanvas
@@ -454,7 +587,22 @@ export function GraphExplorer({
             onToggleExpand={toggleExpand}
             onBack={back}
             fitSignal={fitSignal}
+            groups={groups}
           />
+          {selected ? (
+            <button
+              type="button"
+              className="graph-peek"
+              onClick={() => {
+                const panel = document.getElementById('graph-detail');
+                panel?.scrollIntoView({ block: 'start' });
+                panel?.focus({ preventScroll: true });
+              }}
+            >
+              <span>{truncateLabel(selected.label, 60)}</span>
+              <strong>Read details</strong>
+            </button>
+          ) : null}
           <div className="graph-controls" role="group" aria-label="Zoom">
             <button
               className="graph-iconbtn"
@@ -533,6 +681,8 @@ export function GraphExplorer({
             onToggleExpand={toggleExpand}
             onClose={() => select(null)}
             onChanged={onChanged}
+            organization={organizationName(selected.spaceId)}
+            organizationSlot={groups?.find((g) => g.id === selected.spaceId)?.slot ?? null}
           />
         ) : (
           <aside className="graph-detail graph-detail--idle" aria-label="Start here">
@@ -571,7 +721,10 @@ export function GraphExplorer({
               <li key={node.id}>
                 <button className="graph-connection" onClick={() => select(node.id)}>
                   <GraphIcon name={node.icon} size={14} />
-                  <span>{describeNode(node)}</span>
+                  <span>
+                    {describeNode(node)}
+                    {organizationName(node.spaceId) ? `, in ${organizationName(node.spaceId)}` : ''}
+                  </span>
                 </button>
               </li>
             ))}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown, LogOut, Smartphone, UserRound, UserRoundCog, Users } from 'lucide-react';
+import { ChevronDown, LogOut, Smartphone, UserRound, UserRoundCog, Building2 } from 'lucide-react';
 import { useSession } from '../session';
 import { isAdministrator, organizationRole } from '../access';
 
@@ -61,7 +61,7 @@ export function AccountMenu() {
           </li>
           <li>
             <Link to="/spaces">
-              <Users size={16} aria-hidden="true" /> Spaces
+              <Building2 size={16} aria-hidden="true" /> Organizations
             </Link>
           </li>
           {isAdministrator(organizationRole(me, client)) ? (

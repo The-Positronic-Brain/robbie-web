@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   Bell,
+  Building2,
   ClipboardCheck,
   FileText,
   Flag,
@@ -35,6 +36,7 @@ export const NAV_ICON = {
   entities: Users,
   audit: ScrollText,
   folders: FolderOpen,
+  organizations: Building2,
 } satisfies Record<string, LucideIcon>;
 
 export function NavItem({

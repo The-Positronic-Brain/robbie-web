@@ -178,7 +178,7 @@ function About({
             <Loading rows={2} />
           ) : options.length === 0 ? (
             <p className="muted">
-              No people, organisations, projects or places are known here yet.
+              No people, companies, groups, projects or places are known here yet.
             </p>
           ) : (
             <fieldset className="about">

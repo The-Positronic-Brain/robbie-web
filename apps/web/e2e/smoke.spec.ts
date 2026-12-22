@@ -81,7 +81,7 @@ test('search refuses to run without a query and reports its scope', async ({ pag
   await nav(page)
     .getByRole('link', { name: /search/i })
     .click();
-  await expect(page.getByText(/only the spaces you can reach/i)).toBeVisible();
+  await expect(page.getByText(/searches only what you can reach/i)).toBeVisible();
 });
 
 test('voice notes offer a recorder and say a note is saved before it is transcribed', async ({

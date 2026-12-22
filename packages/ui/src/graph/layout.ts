@@ -219,6 +219,48 @@ export function layoutGraph(
   return out;
 }
 
+export interface ClusterNode extends LayoutNode {
+  group: string;
+}
+
+/** World units kept free round each cluster, the headroom for its name included. */
+const CLUSTER_GAP = 170;
+
+/**
+ * Several graphs that share no line, side by side: each is laid out on its own and then set in
+ * a grid in the order given, so a cluster is a place of its own and can carry its name. A
+ * cluster only ever moves as a whole.
+ */
+export function layoutClusters(
+  nodes: readonly ClusterNode[],
+  edges: readonly LayoutEdge[],
+  previous: ReadonlyMap<string, Point>,
+  order: readonly string[],
+  columns: number,
+): Map<string, Point> {
+  const clusters = order
+    .map((group) => nodes.filter((node) => node.group === group))
+    .filter((members) => members.length > 0)
+    .map((members) => {
+      const points = layoutGraph(members, edges, previous);
+      return { points, bounds: boundsOf(points.values(), CLUSTER_GAP / 2)! };
+    });
+  const out = new Map<string, Point>();
+  let top = 0;
+  for (let start = 0; start < clusters.length; start += columns) {
+    const row = clusters.slice(start, start + columns);
+    let left = 0;
+    for (const { points, bounds } of row) {
+      for (const [id, p] of points) {
+        out.set(id, { x: p.x - bounds.minX + left, y: p.y - bounds.minY + top });
+      }
+      left += bounds.maxX - bounds.minX;
+    }
+    top += Math.max(...row.map(({ bounds }) => bounds.maxY - bounds.minY));
+  }
+  return out;
+}
+
 export interface Bounds {
   minX: number;
   minY: number;
@@ -239,23 +281,4 @@ export function boundsOf(points: Iterable<Point>, padding = 0): Bounds | null {
   }
   if (minX === Infinity) return null;
   return { minX: minX - padding, minY: minY - padding, maxX: maxX + padding, maxY: maxY + padding };
-}
-
-/** The camera (translate + zoom) that fits `bounds` in a viewport, centred. */
-export function fitCamera(
-  bounds: Bounds,
-  viewport: { width: number; height: number },
-  limits = { min: 0.08, max: 1.6 },
-): { x: number; y: number; k: number } {
-  const w = Math.max(bounds.maxX - bounds.minX, 1);
-  const h = Math.max(bounds.maxY - bounds.minY, 1);
-  const k = Math.min(
-    Math.max(Math.min(viewport.width / w, viewport.height / h), limits.min),
-    limits.max,
-  );
-  return {
-    k,
-    x: viewport.width / 2 - ((bounds.minX + bounds.maxX) / 2) * k,
-    y: viewport.height / 2 - ((bounds.minY + bounds.maxY) / 2) * k,
-  };
 }

@@ -141,3 +141,38 @@ test('the change stream stops with the last listener, not before', async ({ page
   await signOut(page);
   await expect.poll(stops).toBe(before + 1);
 });
+
+test('the pairing QR points at the configured server, never at the app’s own page', async ({
+  page,
+}) => {
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__SERVER__ = 'http://127.0.0.1:8080';
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'session_status') {
+        return invoke(command, args).then((status) => ({
+          ...status, base_url: localStorage.getItem('test.server') ?? window.__SERVER__,
+        }));
+      }
+      if (command === 'brain_request' && args.path === '/v1/devices') {
+        return Promise.resolve({ status: 200, body: '{"items":[]}' });
+      }
+      if (command === 'brain_request' && args.path === '/v1/devices/enrollments') {
+        return Promise.resolve({ status: 201, body: JSON.stringify({
+          code: 'PAIR-1234', expires_at: '2026-12-22T10:00:00Z',
+        }) });
+      }
+      return invoke(command, args);
+    };
+  `);
+  await page.goto('/#/account');
+  await page.getByRole('button', { name: 'Pair a device' }).click();
+  await expect(page.getByText(/your phone cannot reach that address/)).toBeVisible();
+  await expect(page.getByRole('img', { name: /QR code/ })).toHaveCount(0);
+
+  await page.evaluate(() => localStorage.setItem('test.server', 'http://192.168.1.20:8080'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Pair a device' }).click();
+  await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
+  await expect(page.getByText('http://192.168.1.20:8080')).toBeVisible();
+});
