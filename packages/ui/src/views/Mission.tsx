@@ -9,6 +9,7 @@ import {
   Quote,
   type LucideIcon,
 } from 'lucide-react';
+import { SpaceTag } from '../components/Spaces';
 import { useClient } from '../session';
 import { useLatest, useNoteDeleted } from '../hooks';
 import { Claim } from '../components/Claim';
@@ -101,7 +102,7 @@ function OneMission({ missionId }: { missionId: string }) {
           />
           <div>
             <p className="crumb">
-              <Link to="/missions">Missions</Link>
+              <Link to="/missions">Missions</Link> <SpaceTag spaceId={mission.space_id} />
             </p>
             <h1>{mission.title}</h1>
             <p className="measure page-head__lede">{mission.objective}</p>

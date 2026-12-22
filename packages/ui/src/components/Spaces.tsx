@@ -39,12 +39,15 @@ export function OrganizationDot({ spaceId }: { spaceId: string }) {
 const optionLabel = (space: Space) =>
   `${space.name} (${space.kind === 'personal' ? 'only you' : 'shared'})`;
 
-/** The destination of one form. `spaceId` is '' while the person still has to choose. */
-export function useDestination() {
+/**
+ * The destination of one form. `spaceId` is '' while the person still has to choose. `preferred`
+ * is where it starts, when that can be written to, until the person picks in the form.
+ */
+export function useDestination(preferred = '') {
   const { me } = useSession();
   const [chosen, setSpaceId] = useState<string | null>(null);
   const spaces = orderSpaces(writableSpaces(me?.spaces ?? []));
-  const spaceId = resolveDestination(me?.spaces ?? [], chosen);
+  const spaceId = resolveDestination(me?.spaces ?? [], chosen ?? preferred);
   const space = spaces.find((s) => s.id === spaceId) ?? null;
   return { spaces, spaceId, space, setSpaceId };
 }
@@ -52,10 +55,12 @@ export function useDestination() {
 export function Destination({
   destination,
   label = 'Save to',
+  placeholder = 'Choose where to save…',
   disabled,
 }: {
   destination: ReturnType<typeof useDestination>;
   label?: string;
+  placeholder?: string;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -87,7 +92,7 @@ export function Destination({
         required
         onChange={(event) => setSpaceId(event.target.value)}
       >
-        {spaceId ? null : <option value="">Choose where to save…</option>}
+        {spaceId ? null : <option value="">{placeholder}</option>}
         {spaces.map((option) => (
           <option key={option.id} value={option.id}>
             {optionLabel(option)}

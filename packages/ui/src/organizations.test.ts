@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ALL, ORGANIZATION_COLOURS, colourSlot, graphScope, orderSpaces } from './organizations.ts';
+import {
+  ALL,
+  ORGANIZATION_COLOURS,
+  colourSlot,
+  graphScope,
+  orderSpaces,
+  draftWords,
+} from './organizations.ts';
 import { DARK_ORGANIZATIONS, LIGHT_ORGANIZATIONS, PERSONAL_HUES } from './graph/theme.ts';
 
 const space = (id: string, created_at: string, kind = 'project') => ({
@@ -50,4 +57,16 @@ test('the stylesheet and the picture use the same organization colours', () => {
     hues.forEach((hue, i) => assert.equal(declared(`org-${i}`), hue));
     assert.equal(declared('org-personal'), personal);
   }
+});
+
+test('a draft mission says who will see it', () => {
+  assert.equal(
+    draftWords({ kind: 'personal', name: 'Personal' }),
+    'It starts as a draft. Only you can see it.',
+  );
+  assert.equal(
+    draftWords({ kind: 'project', name: 'Porto' }),
+    'It starts as a draft. Everybody in Porto can see it, draft or not.',
+  );
+  assert.equal(draftWords(null), 'It starts as a draft.');
 });

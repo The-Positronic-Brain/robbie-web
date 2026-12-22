@@ -257,7 +257,22 @@ test('the destination defaults to the private space and filtering does not move 
   await expect(page.getByText('Lucia private plan')).toHaveCount(0);
   await expect(page.getByText('Porto launch')).toBeVisible();
   await page.getByRole('button', { name: 'New mission' }).click();
-  await expect(page.getByRole('combobox', { name: 'Where is it kept?' })).toHaveValue('s-lucia');
+  // A new mission starts in the organization being shown; capture stays where it was.
+  const organization = page.getByRole('combobox', { name: 'Organization' });
+  await expect(organization).toHaveValue('s-porto');
+  await expect(page.getByText('Everybody in Porto can see it, draft or not.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Showing' }).selectOption('');
+  await expect(organization).toHaveValue('s-lucia');
+  await expect(page.getByText('Only you can see it.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Showing' }).selectOption('s-porto');
+  await organization.selectOption('s-lucia');
+  await expect(organization).toHaveValue('s-lucia');
+  await organization.selectOption('s-porto');
+  await page.getByLabel('What is it called?').fill('Porto pilot');
+  await page.getByLabel('What are you trying to do?').fill('Ship it.');
+  await page.getByRole('button', { name: 'Create mission' }).click();
+  await expect.poll(() => brain.calledWith('POST', '/v1/missions').length).toBe(1);
+  expect(brain.calledWith('POST', '/v1/missions')[0]!.body!.space_id).toBe('s-porto');
 
   await nav(page).getByRole('link', { name: 'Home' }).click();
   await note(page).fill('A private thought');

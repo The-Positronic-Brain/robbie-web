@@ -13,6 +13,7 @@ import {
 } from '../components/Spaces';
 import { Empty, ErrorNote, Loading } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
+import { draftWords } from '../organizations.ts';
 import { isOpenMission, missionStateLabel } from '../home';
 
 /** Blocked first: it is the one most likely to need a person. Finished ones go last. */
@@ -76,7 +77,7 @@ export function Missions() {
       <ErrorNote error={error} />
       <SpaceFilter view={view} />
 
-      {creating ? <NewMission onCancel={() => setCreating(false)} /> : null}
+      {creating ? <NewMission shown={view.scope} onCancel={() => setCreating(false)} /> : null}
 
       {missions === null && !error ? (
         <Loading rows={4} />
@@ -169,10 +170,11 @@ function MissionRow({ mission }: { mission: MissionListItem }) {
  * finish line cannot be finished, only abandoned. It starts as a draft; "Start" on the mission
  * makes it active, so creating one never commits anyone to anything.
  */
-function NewMission({ onCancel }: { onCancel: () => void }) {
+function NewMission({ shown, onCancel }: { shown: string; onCancel: () => void }) {
   const { client } = useClient();
   const navigate = useNavigate();
-  const destination = useDestination();
+  // The organization the list is showing, not the one notes are saved to.
+  const destination = useDestination(shown);
   const { spaceId } = destination;
   const [title, setTitle] = useState('');
   const [objective, setObjective] = useState('');
@@ -198,7 +200,7 @@ function NewMission({ onCancel }: { onCancel: () => void }) {
         <Glyph shape="diamond" tone="mission" outline="dashed" icon={Flag} size={40} />
         <div>
           <h2 id="new-mission-title">New mission</h2>
-          <p className="muted">It starts as a draft. Nothing is shared until you start it.</p>
+          <p className="muted">{draftWords(destination.space)}</p>
         </div>
       </div>
       <form
@@ -250,7 +252,11 @@ function NewMission({ onCancel }: { onCancel: () => void }) {
             placeholder="Without this, “finished” is an opinion, and the outcome has nothing to be checked against."
           />
         </label>
-        <Destination destination={destination} label="Where is it kept?" />
+        <Destination
+          destination={destination}
+          label="Organization"
+          placeholder="Choose an organization…"
+        />
         <ErrorNote error={error} />
         <div className="row">
           <button

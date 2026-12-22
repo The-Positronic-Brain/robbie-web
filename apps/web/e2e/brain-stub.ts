@@ -622,6 +622,11 @@ export class BrainStub {
     if (path === '/v1/captures') {
       return send(201, { evidence_id: 'ev-1', status: 'received' });
     }
+    if (path === '/v1/missions' && method === 'POST') {
+      const space_id = String(body?.space_id);
+      this.missions.push({ space_id, title: String(body?.title) });
+      return send(201, { mission_id: `m-${this.missions.length - 1}-${space_id}` });
+    }
     if (path === '/v1/missions' && method === 'GET') {
       return send(200, {
         items: this.missions

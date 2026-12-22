@@ -43,3 +43,13 @@ export function graphScope(spaces: readonly SpaceLike[], remembered: string | nu
   if (remembered && spaces.some((space) => space.id === remembered)) return remembered;
   return orderSpaces(spaces)[0]?.id ?? ALL;
 }
+
+/** What a new mission's form says about who will see it: a draft is as visible as any other. */
+export function draftWords(space: { kind?: string; name: string } | null): string {
+  const who = !space
+    ? ''
+    : space.kind === 'personal'
+      ? ' Only you can see it.'
+      : ` Everybody in ${space.name} can see it, draft or not.`;
+  return `It starts as a draft.${who}`;
+}

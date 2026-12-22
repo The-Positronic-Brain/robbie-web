@@ -482,3 +482,9 @@ for (const [screen, path, read] of [
     await expect.poll(reads).toBeGreaterThan(before);
   });
 }
+
+test('a mission page names its organization', async ({ page }) => {
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await expect(page.locator('.crumb .spacetag')).toContainText('Porto');
+});

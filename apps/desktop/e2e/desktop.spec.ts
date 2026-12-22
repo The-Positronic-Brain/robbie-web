@@ -1203,6 +1203,7 @@ test('creating a mission asks three plain questions and opens the new mission', 
   await page.getByRole('button', { name: 'New mission' }).click();
   const create = page.getByRole('button', { name: 'Create mission' });
   await expect(create).toBeDisabled();
+  await expect(page.getByText('Organization', { exact: true })).toBeVisible();
   await page.getByLabel('What is it called?').fill('Cell degradation review');
   await page.getByLabel('What are you trying to do?').fill('Find the cause.');
   await create.click();
