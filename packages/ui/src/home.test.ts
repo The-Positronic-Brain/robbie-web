@@ -84,6 +84,7 @@ test('mission moves mirror the server lifecycle and say which need a reason', ()
 
 test('journal events read as words', () => {
   assert.equal(eventWords('claim.accepted'), 'Claim accepted');
+  assert.equal(eventWords('mission.entities_changed'), 'What the mission is about changed');
   assert.equal(eventWords('claim.flagged_for_review'), 'Claim flagged for review');
   assert.equal(eventWords('open_loop.answered'), 'Open loop answered');
   assert.equal(eventWords('mission'), 'Mission');

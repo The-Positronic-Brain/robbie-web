@@ -104,7 +104,9 @@ export function AllNotes() {
           items: [...list.items, ...page.items.filter((n) => !seen.has(n.id))],
         });
       })
-      .catch(setError)
+      .catch((cause: unknown) => {
+        if (current()) setError(cause);
+      })
       .finally(() => setMore(false));
   };
 

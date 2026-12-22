@@ -187,6 +187,7 @@ export function missionMoves(state: string): MissionMove[] {
 
 /** A journal event in words a person reads: `claim.accepted` → "Claim accepted". */
 export function eventWords(eventType: string): string {
+  if (eventType === 'mission.entities_changed') return 'What the mission is about changed';
   const [subject = '', ...rest] = eventType.split('.');
   const verb = rest.join(' ').replace(/_/g, ' ');
   const noun = subject.replace(/_/g, ' ');

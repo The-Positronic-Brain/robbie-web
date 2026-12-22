@@ -29,25 +29,50 @@ export function reasonWords(reason: SuggestionReason): string {
   }
 }
 
+/** The most spaces one request for suggestions may name. */
+export const SUGGESTION_SPACES = 10;
+
 /**
- * Every page of the notes waiting for a decision. A page may be empty and still have a next
- * one, so only a null cursor ends it; a cursor seen twice ends it too, rather than never.
+ * The notes waiting for a decision across any number of spaces: asked for in batches the server
+ * accepts, each followed by its own cursor. A page may be empty and still have a next one, so
+ * only a null cursor ends a batch; a cursor seen twice ends it too, rather than never.
+ *
+ * `bound` stops early, for a count that must not read everything: after `enough` notes, or
+ * `requests` requests. `more` says something was left unread.
  */
-export async function eachSuggestionPage(
-  read: (cursor: string | undefined) => Promise<MissionSuggestionList>,
-  onPage: (items: SuggestedItem[]) => void,
+export async function readSuggestions(
+  spaceIds: readonly string[],
+  read: (spaceIds: string[], cursor: string | undefined) => Promise<MissionSuggestionList>,
+  bound: { enough?: number; requests?: number } = {},
   wanted: () => boolean = () => true,
-): Promise<void> {
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await read(cursor);
-    if (!wanted()) return;
-    onPage(page.items);
-    if (page.next_cursor === null || seen.has(page.next_cursor)) return;
-    cursor = page.next_cursor;
-    seen.add(cursor);
+  onPage: (items: SuggestedItem[]) => void = () => {},
+): Promise<{ items: SuggestedItem[]; more: boolean }> {
+  const found = new Map<string, SuggestedItem>();
+  const newestFirst = () =>
+    [...found.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const waiting: { ids: string[]; cursor?: string; seen: Set<string> }[] = [];
+  for (let at = 0; at < spaceIds.length; at += SUGGESTION_SPACES) {
+    waiting.push({ ids: spaceIds.slice(at, at + SUGGESTION_SPACES), seen: new Set() });
   }
+
+  // In turns, so a bound does not leave the later spaces unasked while the first is long.
+  let requests = 0;
+  while (waiting.length > 0) {
+    if (found.size >= (bound.enough ?? Infinity)) break;
+    if (requests >= (bound.requests ?? Infinity)) break;
+    const batch = waiting.shift()!;
+    const page = await read(batch.ids, batch.cursor);
+    requests += 1;
+    if (!wanted()) break;
+    for (const item of page.items) found.set(item.evidence_id, item);
+    if (page.items.length > 0) onPage(newestFirst());
+    const next = page.next_cursor;
+    if (next !== null && !batch.seen.has(next)) {
+      batch.seen.add(next);
+      waiting.push({ ...batch, cursor: next });
+    }
+  }
+  return { items: newestFirst(), more: waiting.length > 0 };
 }
 
 /** A null preview before the text has been scanned means it is not ready to be shown. */

@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useClient } from '../session';
+import { useLatest } from '../hooks';
 import { Claim } from '../components/Claim';
 import { MissionNotes } from '../components/MissionNotes';
 import { Empty, ErrorNote, Loading, Panel, Revision } from '../components/Bits';
@@ -28,7 +29,13 @@ const HISTORY_PREVIEW = 6;
  */
 export function Mission() {
   const { missionId = '' } = useParams();
+  // One screen per mission: nothing half-typed or still on its way carries over to another.
+  return <OneMission key={missionId} missionId={missionId} />;
+}
+
+function OneMission({ missionId }: { missionId: string }) {
   const { client, spaceIds } = useClient();
+  const latest = useLatest();
   const [snapshot, setSnapshot] = useState<MissionSnapshot | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -38,12 +45,28 @@ export function Mission() {
 
   const load = useCallback(() => {
     if (!missionId || spaceIds.length === 0) return;
-    client.missionSnapshot(missionId, spaceIds).then(setSnapshot).catch(setError);
+    const current = latest();
+    client
+      .missionSnapshot(missionId, spaceIds)
+      .then((next) => {
+        if (!current()) return;
+        setSnapshot(next);
+        setError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!current()) return;
+        if ((cause as { status?: number }).status === 404) setSnapshot(null);
+        setError(cause);
+      });
     client
       .missionTimeline(missionId, spaceIds)
-      .then((response) => setTimeline(response.items))
-      .catch(() => setTimeline([]));
-  }, [client, missionId, spaceIds.join(',')]);
+      .then((response) => {
+        if (current()) setTimeline(response.items);
+      })
+      .catch(() => {
+        if (current()) setTimeline([]);
+      });
+  }, [client, missionId, spaceIds.join(','), latest]);
 
   useEffect(load, [load]);
 

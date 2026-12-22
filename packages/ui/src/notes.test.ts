@@ -1,36 +1,52 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eachSuggestionPage, isMissingRoute, previewWords, reasonWords } from './notes.ts';
+import { isMissingRoute, previewWords, readSuggestions, reasonWords } from './notes.ts';
+
+const item = (id: string, at = '2026-12-01') => ({ evidence_id: id, created_at: at });
+const page = (next_cursor: string | null, ...items: unknown[]) => ({ items, next_cursor }) as never;
 
 test('empty pages are followed until the cursor is null', async () => {
-  const pages = [
-    { items: [], next_cursor: 'a' },
-    { items: [], next_cursor: 'b' },
-    { items: [{ evidence_id: 'e' }], next_cursor: null },
-  ];
+  const pages = [page('a'), page('b'), page(null, item('e'))];
   const asked: (string | undefined)[] = [];
-  const found: unknown[] = [];
-  await eachSuggestionPage(
-    async (cursor) => {
-      asked.push(cursor);
-      return pages[asked.length - 1] as never;
-    },
-    (items) => found.push(...items),
-  );
+  const found = await readSuggestions(['s'], async (_ids, cursor) => {
+    asked.push(cursor);
+    return pages[asked.length - 1]!;
+  });
   assert.deepEqual(asked, [undefined, 'a', 'b']);
-  assert.equal(found.length, 1);
+  assert.equal(found.items.length, 1);
+  assert.equal(found.more, false);
 });
 
 test('a cursor that repeats does not loop for ever', async () => {
   let reads = 0;
-  await eachSuggestionPage(
-    async () => {
-      reads += 1;
-      return { items: [], next_cursor: 'same' };
-    },
-    () => {},
-  );
+  await readSuggestions(['s'], async () => {
+    reads += 1;
+    return page('same');
+  });
   assert.equal(reads, 2);
+});
+
+test('spaces go ten at a time, each batch with its own cursor', async () => {
+  const spaces = Array.from({ length: 23 }, (_, i) => `s${i}`);
+  const asked: string[] = [];
+  const found = await readSuggestions(spaces, async (ids, cursor) => {
+    asked.push(`${ids[0]}+${ids.length} ${cursor ?? '-'}`);
+    if (ids[0] === 's0' && !cursor) return page('next', item('old', '2026-01-01'));
+    return page(null, item(`${ids[0]}${cursor ?? ''}`, '2026-12-01'));
+  });
+  assert.deepEqual(asked, ['s0+10 -', 's10+10 -', 's20+3 -', 's0+10 next']);
+  assert.equal(found.items.length, 4);
+  assert.equal(found.items.at(-1)!.evidence_id, 'old');
+});
+
+test('a count stops at its bound and says there is more', async () => {
+  let reads = 0;
+  const endless = async () => page(`c${++reads}`, item(`n${reads}`));
+  const enough = await readSuggestions(['s'], endless, { enough: 3 });
+  assert.deepEqual([enough.items.length, enough.more, reads], [3, true, 3]);
+  reads = 0;
+  const bounded = await readSuggestions(['s'], async () => page(`c${++reads}`), { requests: 5 });
+  assert.deepEqual([bounded.items.length, bounded.more, reads], [0, true, 5]);
 });
 
 test('each reason is put in words that can be checked', () => {

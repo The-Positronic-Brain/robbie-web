@@ -125,9 +125,9 @@ test('linking and dismissing from a note, each with its way back', async ({ page
 });
 
 test('a dismissal that arrives after a link says so', async ({ page }) => {
-  brain.dismissConflicts = true;
   await signIn(page);
   await visit(page, '/notes/n-1');
+  brain.decidedElsewhere = 'linked';
   await page.getByRole('button', { name: 'Dismiss Porto launch' }).click();
   await expect(page.locator('.linknotice')).toHaveText('Somebody already linked it.');
   await expect(page.getByRole('button', { name: 'Remove from Porto launch' })).toBeVisible();
@@ -187,4 +187,124 @@ test('an older server keeps the earlier views', async ({ page }) => {
   await visit(page, '/voice');
   await expect(page.getByRole('heading', { name: 'Voice notes', level: 1 })).toBeVisible();
   await expect(page.locator('.suggestrow')).toHaveCount(0);
+});
+
+const decisions = (verb: string) =>
+  brain.calls
+    .filter((c) => c.method === 'POST' && c.path.endsWith(verb))
+    .map((c) => c.body!.expected_decision_version);
+
+test('each decision names the one the person was looking at', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await page.getByRole('button', { name: 'Link to Porto launch' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('Not linked to any mission.')).toBeVisible();
+  // By hand, after it was taken out: the version that took it out.
+  await page.getByRole('combobox', { name: 'Add to a mission' }).selectOption(PORTO);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove from Porto launch' })).toBeVisible();
+  expect(decisions('/notes')).toEqual([0, 2]);
+  expect(decisions('/unlink')).toEqual([1]);
+});
+
+for (const [verb, button, stands] of [
+  ['link', 'Link Porto call', 'not linked'],
+  ['unlink', 'Remove Walk', 'linked'],
+] as const) {
+  test(`a late ${verb} says what stands and does not retry`, async ({ page }) => {
+    brain.links.add(`${PORTO} n-2`);
+    brain.notes[1]!.space_id = 's-porto';
+    await signIn(page);
+    await visit(page, `/missions/${PORTO}`);
+    brain.decidedElsewhere = stands === 'linked' ? 'linked' : 'refused';
+    await page.getByRole('button', { name: button }).click();
+    await expect(page.locator('.linknotice')).toHaveText(
+      `Somebody else decided this meanwhile. The note is ${stands} to Porto launch.`,
+    );
+    expect(
+      brain.calls.filter((c) => c.method === 'POST' && c.path.includes('/notes')),
+    ).toHaveLength(1);
+  });
+}
+
+test('suggestions are asked for ten spaces at a time, and Home stops counting', async ({
+  page,
+}) => {
+  for (let i = 0; i < 12; i += 1) {
+    brain.spaces.push({
+      id: `s-extra-${i}`,
+      name: `Halcyon ${i}`,
+      kind: 'project',
+      members: { 'u-lucia': 'editor' },
+    });
+  }
+  brain.emptyPages = 1000;
+  await signIn(page);
+  await expect(
+    page.getByRole('link', { name: 'Look for notes that belong to a mission' }),
+  ).toBeVisible();
+  const asked = brain.calls.filter((c) => c.path === '/v1/mission-suggestions');
+  expect(asked.length).toBeLessThanOrEqual(6);
+  const sizes = asked.map((c) => new URL(c.url).searchParams.get('space_ids')!.split(',').length);
+  expect(new Set(sizes)).toEqual(new Set([10, 4]));
+});
+
+test('a long list is counted as 20+', async ({ page }) => {
+  brain.notes = Array.from({ length: 25 }, (_, i) => note(`m${i}`));
+  brain.suggestions = brain.notes.map((n) => ({ note: n.id, mission: PORTO }));
+  await signIn(page);
+  await expect(page.getByRole('link', { name: '20+ notes may belong to a mission' })).toBeVisible();
+});
+
+test('a late answer for one mission does not change the screen of another', async ({ page }) => {
+  await signIn(page);
+  brain.holds.add(PORTO);
+  await visit(page, `/missions/${PORTO}`);
+  await expect.poll(() => brain.held.has(PORTO)).toBe(true);
+  await visit(page, '/missions/m-1-s-lucia');
+  await expect(page.getByRole('heading', { name: 'Lucia private plan' })).toBeVisible();
+  brain.held.get(PORTO)!();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading', { name: 'Lucia private plan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Porto launch' })).toHaveCount(0);
+});
+
+test('a note that is gone leaves the screen', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await expect(page.getByText('The Porto printer can do it')).toBeVisible();
+  brain.notes = brain.notes.filter((n) => n.id !== 'n-1');
+  brain.decidedElsewhere = 'linked';
+  await page.getByRole('button', { name: 'Link to Porto launch' }).click();
+  await expect(page.getByText('This note is not available')).toBeVisible();
+  await expect(page.getByText('The Porto printer can do it')).toHaveCount(0);
+});
+
+test('a mission that is gone leaves the screen', async ({ page }) => {
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await expect(page.getByRole('heading', { name: 'Porto launch' })).toBeVisible();
+  brain.removed.add(PORTO);
+  await page.getByRole('button', { name: 'Link Porto call' }).click();
+  await expect(page.getByRole('heading', { name: 'Porto launch' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Porto call' })).toHaveCount(0);
+});
+
+// The server takes the excerpt from the words as written, secrets included.
+test('a suggestion does not preview the words as written', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/suggestions');
+  await expect(page.getByRole('link', { name: 'Open Porto call' })).toBeVisible();
+  await expect(page.getByText('The Porto printer can do it')).toHaveCount(0);
+});
+
+test('a half-edited list of subjects does not follow to another mission', async ({ page }) => {
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await page.getByRole('button', { name: 'Change' }).click();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
+  await visit(page, '/missions/m-1-s-lucia');
+  await expect(page.getByRole('heading', { name: 'Lucia private plan' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 });

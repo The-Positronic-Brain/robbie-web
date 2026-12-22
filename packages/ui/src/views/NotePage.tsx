@@ -8,6 +8,7 @@ import { NoteMissionsPanel } from '../components/NoteMissionsPanel';
 import { SpaceTag } from '../components/Spaces';
 import { formatDuration } from '../voice';
 import { isMissingRoute } from '../notes';
+import { useLatest } from '../hooks';
 import { useCitableMissions, VoiceNoteBody } from './VoiceNotes';
 
 /** One note: its recording or its words, and the missions it belongs to. */
@@ -25,15 +26,23 @@ function OneNote({ noteId }: { noteId: string }) {
   const [note, setNote] = useState<NoteDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
 
+  const latest = useLatest();
   const load = useCallback(() => {
+    const current = latest();
     client
       .note(noteId)
       .then((found) => {
+        if (!current()) return;
         setNote(found);
         setError(null);
       })
-      .catch(setError);
-  }, [client, noteId]);
+      .catch((cause: unknown) => {
+        if (!current()) return;
+        // Removed, or no longer this person's to read: its content does not stay up.
+        if (isMissingRoute(cause)) setNote(null);
+        setError(cause);
+      });
+  }, [client, noteId, latest]);
   useEffect(load, [load]);
   useEffect(
     () =>
@@ -88,7 +97,7 @@ function OneNote({ noteId }: { noteId: string }) {
       </div>
       <ErrorNote error={error} />
       {note.kind === 'audio' ? <Recording note={note} onChanged={load} /> : <Words note={note} />}
-      <NoteMissionsPanel noteId={note.id} spaceId={note.space_id} />
+      <NoteMissionsPanel noteId={note.id} spaceId={note.space_id} onGone={load} />
     </>
   );
 }

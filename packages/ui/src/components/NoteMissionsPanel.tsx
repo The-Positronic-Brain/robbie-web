@@ -5,9 +5,19 @@ import { useClient } from '../session';
 import { ErrorNote, Loading, Panel } from './Bits';
 import { LinkNotice, useCanDecide, useLinkActions, type Pair } from './Links';
 import { isMissingRoute, reasonWords } from '../notes';
+import { useLatest } from '../hooks';
 
 /** The missions of one note: the ones somebody linked, the ones it may belong to, and adding. */
-export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId: string }) {
+export function NoteMissionsPanel({
+  noteId,
+  spaceId,
+  onGone,
+}: {
+  noteId: string;
+  spaceId: string;
+  /** The server no longer finds something here; the note is worth reading again. */
+  onGone: () => void;
+}) {
   const { client } = useClient();
   const canDecide = useCanDecide(spaceId);
   const [found, setFound] = useState<NoteMissions | null>(null);
@@ -17,12 +27,21 @@ export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId
   const [error, setError] = useState<unknown>(null);
   const select = useId();
 
+  const latest = useLatest();
   const load = useCallback(() => {
+    const current = latest();
     client
       .noteMissions(noteId)
-      .then(setFound)
-      .catch((cause: unknown) => (isMissingRoute(cause) ? setMissing(true) : setError(cause)));
-  }, [client, noteId]);
+      .then((next) => {
+        if (current()) setFound(next);
+      })
+      .catch((cause: unknown) => {
+        if (!current()) return;
+        if (!isMissingRoute(cause)) return setError(cause);
+        setMissing(true);
+        onGone();
+      });
+  }, [client, noteId, latest, onGone]);
   useEffect(load, [load]);
 
   useEffect(() => {
@@ -34,19 +53,29 @@ export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId
       .catch(setError);
   }, [client, spaceId, canDecide]);
 
-  const actions = useLinkActions(() => {
+  const actions = useLinkActions((_pair, stale) => {
     setChosen('');
     load();
+    if (stale) onGone();
   });
 
   if (missing) return null;
   if (!found) return error ? <ErrorNote error={error} /> : <Loading rows={2} />;
 
-  const pair = (missionId: string, mission: string): Pair => ({
+  const pair = (missionId: string, mission: string, version?: number): Pair => ({
     missionId,
     mission,
     evidenceId: noteId,
+    version,
   });
+  // Adding by hand a note that was taken out names the decision that took it out. A server
+  // that lists none of those says nothing about it, so no version is sent.
+  const byHand = (missionId: string) =>
+    found.dismissed
+      ? (found.dismissed.find((m) => m.mission_id === missionId)?.decision_version ??
+        found.suggested.find((m) => m.mission_id === missionId)?.decision_version ??
+        0)
+      : undefined;
   const offered = missions.filter((m) => !found.confirmed.some((c) => c.mission_id === m.id));
 
   return (
@@ -67,7 +96,7 @@ export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId
                   className="btn btn--small links__end"
                   disabled={actions.busy}
                   aria-label={`Remove from ${m.title}`}
-                  onClick={() => actions.unlink(pair(m.mission_id, m.title))}
+                  onClick={() => actions.unlink(pair(m.mission_id, m.title, m.decision_version))}
                 >
                   Remove
                 </button>
@@ -93,7 +122,7 @@ export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId
                       className="btn btn--small"
                       disabled={actions.busy}
                       aria-label={`Link to ${m.title}`}
-                      onClick={() => actions.link(pair(m.mission_id, m.title))}
+                      onClick={() => actions.link(pair(m.mission_id, m.title, m.decision_version))}
                     >
                       Link
                     </button>
@@ -102,7 +131,9 @@ export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId
                       className="btn btn--small"
                       disabled={actions.busy}
                       aria-label={`Dismiss ${m.title}`}
-                      onClick={() => actions.dismiss(pair(m.mission_id, m.title))}
+                      onClick={() =>
+                        actions.dismiss(pair(m.mission_id, m.title, m.decision_version))
+                      }
                     >
                       Dismiss
                     </button>
@@ -120,7 +151,7 @@ export function NoteMissionsPanel({ noteId, spaceId }: { noteId: string; spaceId
           onSubmit={(event) => {
             event.preventDefault();
             const mission = offered.find((m) => m.id === chosen);
-            if (mission) actions.link(pair(mission.id, mission.title));
+            if (mission) actions.link(pair(mission.id, mission.title, byHand(mission.id)));
           }}
         >
           <label htmlFor={select}>Add to a mission</label>

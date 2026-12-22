@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useClient, useSession } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
@@ -6,44 +6,72 @@ import { useHousehold } from '../components/Household';
 import { LinkNotice, useLinkActions, type Pair } from '../components/Links';
 import { SpaceTag } from '../components/Spaces';
 import { writableSpaces } from '../access';
-import { eachSuggestionPage, reasonWords, type SuggestedItem } from '../notes';
+import { readSuggestions, reasonWords, type SuggestedItem } from '../notes';
 import { useLatest } from '../hooks';
 
-/** Every note waiting for a yes or a no, in the spaces where this person may give one. */
-export function useSuggestions(enabled: boolean) {
+/** How far Home reads for its count: enough to say "20+", and never every page. */
+const HOME_BOUND = { enough: 20, requests: 6 };
+
+interface Read {
+  /** The spaces it was read for; an answer for others is not shown. */
+  key: string;
+  items: SuggestedItem[];
+  more: boolean;
+  complete: boolean;
+}
+
+/** The notes waiting for a yes or a no, in the spaces where this person may give one. */
+export function useSuggestions(enabled: boolean, bound?: typeof HOME_BOUND) {
   const { client } = useClient();
   const { me, subscribe } = useSession();
-  const ids = writableSpaces(me?.spaces ?? []).map((space) => space.id);
-  const key = ids.join(',');
+  const key = writableSpaces(me?.spaces ?? [])
+    .map((space) => space.id)
+    .join(',');
   const latest = useLatest();
-  const [items, setItems] = useState<SuggestedItem[]>([]);
-  const [complete, setComplete] = useState(false);
+  const [read, setRead] = useState<Read>({ key: '', items: [], more: false, complete: false });
   const [error, setError] = useState<unknown>(null);
+  /** Pairs decided here, so an answer already on its way cannot bring one back. */
+  const gone = useRef(new Set<string>());
+
+  const undecided = useCallback(
+    (items: SuggestedItem[]) =>
+      items.flatMap((item) => {
+        const missions = item.missions.filter(
+          (m) => !gone.current.has(`${m.mission_id} ${item.evidence_id}`),
+        );
+        return missions.length > 0 ? [{ ...item, missions }] : [];
+      }),
+    [],
+  );
 
   const load = useCallback(() => {
     if (!enabled) return;
     const current = latest();
-    if (!key) return setComplete(true);
-    const found: SuggestedItem[] = [];
-    eachSuggestionPage(
-      (cursor) => client.missionSuggestions(key.split(','), cursor ? { cursor } : {}),
-      (page) => {
-        found.push(...page);
-        // Shown as they arrive; a shorter list replaces the old one only once it is whole.
-        if (page.length > 0) setItems((old) => (old.length > found.length ? old : [...found]));
-      },
+    if (!key) return setRead({ key, items: [], more: false, complete: true });
+    readSuggestions(
+      key.split(','),
+      (ids, cursor) => client.missionSuggestions(ids, cursor ? { cursor } : {}),
+      bound,
       current,
-    )
-      .then(() => {
+      // Shown as they arrive the first time; later a list is replaced only once it is whole.
+      (items) => {
         if (!current()) return;
-        setItems(found);
-        setComplete(true);
+        setRead((old) =>
+          old.key === key && old.complete
+            ? old
+            : { key, items: undecided(items), more: false, complete: false },
+        );
+      },
+    )
+      .then(({ items, more }) => {
+        if (!current()) return;
+        setRead({ key, items: undecided(items), more, complete: true });
         setError(null);
       })
       .catch((cause: unknown) => {
         if (current()) setError(cause);
       });
-  }, [client, key, enabled, latest]);
+  }, [client, key, enabled, latest, bound, undecided]);
 
   useEffect(load, [load]);
   useEffect(
@@ -55,18 +83,27 @@ export function useSuggestions(enabled: boolean) {
     [subscribe, load],
   );
 
-  /** A pair that was decided leaves the list at once. */
-  const decided = useCallback((pair: Pair) => {
-    setItems((current) =>
-      current.flatMap((item) => {
-        if (item.evidence_id !== pair.evidenceId) return [item];
-        const missions = item.missions.filter((m) => m.mission_id !== pair.missionId);
-        return missions.length > 0 ? [{ ...item, missions }] : [];
-      }),
-    );
-  }, []);
+  /** A pair that was decided leaves the list at once; a stale list is read again. */
+  const decided = useCallback(
+    (pair: Pair, stale: boolean) => {
+      if (stale) {
+        gone.current.clear();
+        return load();
+      }
+      gone.current.add(`${pair.missionId} ${pair.evidenceId}`);
+      setRead((old) => ({ ...old, items: undecided(old.items) }));
+    },
+    [load, undecided],
+  );
 
-  return { items, complete, error, decided };
+  const mine = read.key === key;
+  return {
+    items: mine ? read.items : [],
+    more: mine && read.more,
+    complete: mine && read.complete,
+    error,
+    decided,
+  };
 }
 
 export function Suggestions() {
@@ -100,7 +137,6 @@ export function Suggestions() {
             const title = item.title ?? 'Untitled note';
             return (
               <Panel key={item.evidence_id} title={title}>
-                <p className="muted measure">{item.excerpt}</p>
                 <p className="row row--wrap">
                   <Link to={`/notes/${item.evidence_id}`} aria-label={`Open ${title}`}>
                     Open the note
@@ -113,6 +149,7 @@ export function Suggestions() {
                       missionId: m.mission_id,
                       mission: m.title,
                       evidenceId: item.evidence_id,
+                      version: m.decision_version,
                     };
                     return (
                       <li key={m.mission_id} className="links__row">
@@ -156,13 +193,18 @@ export function Suggestions() {
 /** One quiet line on Home, however many there are. */
 export function SuggestionsRow() {
   const household = useHousehold();
-  const { items } = useSuggestions(household === true);
-  if (items.length === 0) return null;
+  const { items, more } = useSuggestions(household === true, HOME_BOUND);
+  if (items.length === 0 && !more) return null;
+  const count = `${Math.min(items.length, HOME_BOUND.enough)}${
+    more || items.length > HOME_BOUND.enough ? '+' : ''
+  }`;
   return (
     <Link className="suggestrow" to="/suggestions">
-      {items.length === 1
-        ? '1 note may belong to a mission'
-        : `${items.length} notes may belong to a mission`}
+      {items.length === 0
+        ? 'Look for notes that belong to a mission'
+        : count === '1'
+          ? '1 note may belong to a mission'
+          : `${count} notes may belong to a mission`}
     </Link>
   );
 }

@@ -22,10 +22,11 @@ export function MissionNotes({
   // A server from before these routes sends none of this.
   if (!snapshot.linked_notes) return null;
 
-  const pair = (evidenceId: string): Pair => ({
+  const pair = (note: { evidence_id: string; decision_version?: number }): Pair => ({
     missionId: mission.id,
     mission: mission.title,
-    evidenceId,
+    evidenceId: note.evidence_id,
+    version: note.decision_version,
   });
   const named = (title: string | null) => title ?? 'Untitled note';
 
@@ -51,7 +52,7 @@ export function MissionNotes({
                     className="btn btn--small links__end"
                     disabled={actions.busy}
                     aria-label={`Remove ${named(note.title)}`}
-                    onClick={() => actions.unlink(pair(note.evidence_id))}
+                    onClick={() => actions.unlink(pair(note))}
                   >
                     Remove
                   </button>
@@ -85,7 +86,7 @@ export function MissionNotes({
                       className="btn btn--small"
                       disabled={actions.busy}
                       aria-label={`Link ${named(note.title)}`}
-                      onClick={() => actions.link(pair(note.evidence_id))}
+                      onClick={() => actions.link(pair(note))}
                     >
                       Link
                     </button>
@@ -94,7 +95,7 @@ export function MissionNotes({
                       className="btn btn--small"
                       disabled={actions.busy}
                       aria-label={`Dismiss ${named(note.title)}`}
-                      onClick={() => actions.dismiss(pair(note.evidence_id))}
+                      onClick={() => actions.dismiss(pair(note))}
                     >
                       Dismiss
                     </button>

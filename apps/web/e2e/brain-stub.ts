@@ -106,6 +106,14 @@ export class BrainStub {
   /** Pages of suggestions that come back empty before the one with them. */
   emptyPages = 0;
   dismissConflicts = false;
+  /** Somebody else decides just before the next decision arrives, leaving this standing. */
+  decidedElsewhere: 'linked' | 'refused' | null = null;
+  /** Decision version of each pair that has one. */
+  versions = new Map<string, number>();
+  /** Missions whose snapshot answers only when released. */
+  held = new Map<string, () => void>();
+  holds = new Set<string>();
+  removed = new Set<string>();
   about: Record<string, string[]> = {};
   private issued = 0;
 
@@ -263,6 +271,16 @@ export class BrainStub {
             mission_id: mission,
             title: this.mission(mission!)!.title,
             state: 'active',
+            decision_version: this.versions.get(`${mission} ${id}`) ?? 0,
+          })),
+        dismissed: [...this.refused]
+          .map((pair) => pair.split(' '))
+          .filter(([, note]) => note === id)
+          .map(([mission]) => ({
+            mission_id: mission,
+            title: this.mission(mission!)!.title,
+            state: 'active',
+            decision_version: this.versions.get(`${mission} ${id}`) ?? 0,
           })),
         suggested: suggested()
           .filter((s) => s.note === id)
@@ -271,11 +289,13 @@ export class BrainStub {
             title: this.mission(s.mission)!.title,
             state: 'active',
             reason,
+            decision_version: this.versions.get(`${s.mission} ${id}`) ?? 0,
           })),
       });
     }
     if (path === '/v1/mission-suggestions') {
       const page = Number(url.searchParams.get('cursor') ?? 0);
+      if (asked.length > 10) return { status: 400, body: { title: 'Too many', status: 400 } };
       if (page < this.emptyPages) return ok({ items: [], next_cursor: String(page + 1) });
       const items = this.notes
         .filter((n) => asked.includes(n.space_id))
@@ -287,6 +307,7 @@ export class BrainStub {
               title: this.mission(s.mission)!.title,
               state: 'active',
               reason,
+              decision_version: this.versions.get(`${s.mission} ${n.id}`) ?? 0,
             }));
           return missions.length
             ? [{ ...this.brief(n), space_id: n.space_id, excerpt: n.text ?? '', missions }]
@@ -299,10 +320,20 @@ export class BrainStub {
       const [, mission, inPath, verb] = decision;
       const note = inPath ?? String(body?.evidence_id);
       const pair = `${mission} ${note}`;
-      if (verb === 'dismiss' && this.dismissConflicts) {
-        this.links.add(pair);
+      const version = this.versions.get(pair) ?? 0;
+      if (this.decidedElsewhere) {
+        const linked = this.decidedElsewhere === 'linked';
+        this.decidedElsewhere = null;
+        this.links[linked ? 'add' : 'delete'](pair);
+        this.refused[linked ? 'delete' : 'add'](pair);
+        this.versions.set(pair, version + 1);
         return { status: 409, body: { title: 'Conflict', status: 409 } };
       }
+      const expected = body?.expected_decision_version;
+      if (expected !== undefined && expected !== version) {
+        return { status: 409, body: { title: 'Conflict', status: 409 } };
+      }
+      this.versions.set(pair, version + 1);
       if (!verb) {
         this.links.add(pair);
         this.refused.delete(pair);
@@ -310,7 +341,13 @@ export class BrainStub {
         this.links.delete(pair);
         this.refused.add(pair);
       }
-      return ok({ mission_id: mission, evidence_id: note, linked: !verb, status: 'accepted' });
+      return ok({
+        mission_id: mission,
+        evidence_id: note,
+        linked: !verb,
+        decision_version: version + 1,
+        status: 'accepted',
+      });
     }
     const about = path.match(/^\/v1\/missions\/([^/]+)\/entities$/);
     if (about) {
@@ -324,6 +361,7 @@ export class BrainStub {
     const snapshot = path.match(/^\/v1\/missions\/(m-[^/]+)$/);
     if (snapshot && method === 'GET') {
       const mission = this.mission(snapshot[1]!)!;
+      if (this.removed.has(mission.id)) return { status: 404, body: { status: 404 } };
       const note = (id: string) => this.notes.find((n) => n.id === id)!;
       const linked = [...this.links]
         .map((pair) => pair.split(' '))
@@ -332,6 +370,7 @@ export class BrainStub {
           ...this.brief(note(id!)),
           linked_at: STAMP,
           linked_by: null,
+          decision_version: this.versions.get(`${mission.id} ${id}`) ?? 0,
           claims: [],
         }));
       return ok({
@@ -356,7 +395,11 @@ export class BrainStub {
         linked_note_count: linked.length,
         suggested_notes: suggested()
           .filter((s) => s.mission === mission.id)
-          .map((s) => ({ ...this.brief(note(s.note)), reason })),
+          .map((s) => ({
+            ...this.brief(note(s.note)),
+            reason,
+            decision_version: this.versions.get(`${mission.id} ${s.note}`) ?? 0,
+          })),
         entities: ENTITIES.filter((e) => this.about[mission.id]?.includes(e.id)).map(
           ({ id, name, kind }) => ({ id, name, kind }),
         ),
@@ -507,6 +550,10 @@ export class BrainStub {
 
     if (this.household) {
       const answered = this.householdAnswer(path, method, url, body, mine);
+      const id = path.split('/').at(-1)!;
+      if (answered && method === 'GET' && this.holds.delete(id)) {
+        await new Promise<void>((release) => this.held.set(id, release));
+      }
       if (answered) return send(answered.status, answered.body);
     }
 
