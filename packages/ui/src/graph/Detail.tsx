@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ClaimProvenanceView, ReviewQueueClaim } from '@robbie-brain/sdk';
 import { ArrowUpRight, Focus, Minus, Plus, X } from 'lucide-react';
-import { useNoteDeleted } from '../hooks';
+import { useNotesChanged } from '../hooks';
 import { useClient } from '../session';
 import { ErrorNote } from '../components/Bits';
 import { ReviewActions } from '../views/Review';
@@ -64,7 +64,7 @@ export function Detail({
 
   // A deleted note may have been quoted here: read the provenance again.
   const [round, setRound] = useState(0);
-  useNoteDeleted(useCallback(() => setRound((n) => n + 1), []));
+  useNotesChanged(useCallback(() => setRound((n) => n + 1), []));
 
   useEffect(() => {
     setProvenance(null);

@@ -123,7 +123,7 @@ export function AllNotes() {
     () =>
       subscribe((change) => {
         const type = change.eventType ?? '';
-        if (type === 'capture.deleted') dropped.current = true;
+        if (/^capture\.(deleted|renamed)$/.test(type)) dropped.current = true;
         if (type.startsWith('capture.') || type.startsWith('claim.')) refresh();
       }),
     [subscribe, refresh],

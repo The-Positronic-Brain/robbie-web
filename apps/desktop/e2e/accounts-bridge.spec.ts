@@ -192,6 +192,14 @@ test('a note is deleted through the bridge', async ({ page }) => {
     window.__TAURI_INTERNALS__.invoke = (command, args) => {
       if (command !== 'brain_request') return invoke(command, args);
       const path = args.path.split('?')[0];
+      if (args.method === 'PATCH') {
+        invoke(command, args).catch(() => {});
+        if (path !== '/v1/evidence/ev-1') {
+          return Promise.resolve({ status: 404, body: JSON.stringify({ status: 404 }) });
+        }
+        note.title = JSON.parse(args.body).title;
+        return answer({ title: note.title, title_is_auto: false });
+      }
       if (args.method === 'DELETE' && path === '/v1/evidence/ev-1') {
         invoke(command, args).catch(() => {});
         gone = true;
@@ -209,6 +217,10 @@ test('a note is deleted through the bridge', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Notes', exact: true }).click();
   await page.locator('.noterow', { hasText: 'Porto call' }).click();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Printer quote');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Printer quote');
   await page.getByRole('button', { name: 'Delete note' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Note deleted' })).toBeVisible();

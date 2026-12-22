@@ -23,10 +23,11 @@ export function rememberTransport(client: RobbieClient, send: typeof fetch): Rob
   return client;
 }
 
-async function request<T>(
+export async function request<T>(
   client: RobbieClient,
-  method: 'GET' | 'DELETE',
+  method: 'GET' | 'DELETE' | 'PATCH',
   path: string,
+  json?: unknown,
 ): Promise<T> {
   const send = transports.get(client) ?? fetch.bind(globalThis);
   const response = await send(new URL(path, client.baseUrl).toString(), {
@@ -34,7 +35,9 @@ async function request<T>(
     headers: {
       ...(client.token ? { authorization: `Bearer ${client.token}` } : {}),
       'x-robbie-organization': client.organizationId,
+      ...(json === undefined ? {} : { 'content-type': 'application/json' }),
     },
+    ...(json === undefined ? {} : { body: JSON.stringify(json) }),
   });
   const text = await response.text();
   let body: unknown = null;

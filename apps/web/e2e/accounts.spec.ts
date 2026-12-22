@@ -587,3 +587,68 @@ test('a note is saved with whole identifiers over plain HTTP on a home network',
   expect(body.client_command_id).toMatch(uuid);
   expect(body.device_id).toMatch(uuid);
 });
+
+const voices = (page: Page) => page.getByRole('switch', { name: 'Several people speaking' });
+const record = (page: Page) => page.getByRole('button', { name: 'Record a voice note' });
+const stop = (page: Page) => page.getByRole('button', { name: 'Stop and save the recording' });
+const rename = (page: Page) => page.getByRole('dialog', { name: 'Name this note' });
+
+test('voices are chosen before or during a recording, and go back to one after it', async ({
+  page,
+}) => {
+  await signIn(page, 'lucia');
+  await expect(voices(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(voices(page)).toContainText('One voice');
+  await record(page).click();
+  const name = page.getByRole('textbox', { name: 'Name (optional)' });
+  await expect(name).not.toBeFocused();
+  await voices(page).focus();
+  await page.keyboard.press('Space');
+  await expect(voices(page)).toHaveAttribute('aria-checked', 'true');
+  await expect(voices(page)).toContainText('Several voices');
+  await name.fill('Porto call');
+  await page.waitForTimeout(1200);
+  await stop(page).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Recording saved.' })).toBeVisible();
+  await expect(voices(page)).toHaveAttribute('aria-checked', 'false');
+  expect(brain.calledWith('POST', '/v1/uploads')[0]!.body).toMatchObject({
+    title: 'Porto call',
+    diarize: true,
+  });
+
+  await page.getByRole('button', { name: 'Name it' }).click();
+  const field = rename(page).getByRole('textbox', { name: 'Name' });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Porto call');
+  await field.fill('  Porto call with Ines ');
+  await page.keyboard.press('Enter');
+  await expect(rename(page)).toHaveCount(0);
+  expect(brain.calledWith('PATCH', '/v1/evidence/ev-new').at(-1)!.body).toEqual({
+    title: 'Porto call with Ines',
+  });
+  await expect(page.getByRole('button', { name: 'Name it' })).toBeFocused();
+});
+
+test('a recording that was not sent can be named and its voices changed', async ({ page }) => {
+  brain.refuseUpload = true;
+  await signIn(page, 'lucia');
+  await record(page).click();
+  await page.waitForTimeout(1200);
+  await stop(page).click();
+  await expect(page.getByText('A recording has not been saved yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await rename(page).getByRole('textbox', { name: 'Name' }).fill('Halcyon visit');
+  await rename(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Name: Halcyon visit.')).toBeVisible();
+  // The dock's switch and the waiting recording's own.
+  await voices(page).last().click();
+
+  brain.refuseUpload = false;
+  await page.getByRole('button', { name: /^Save to/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Recording saved.' })).toBeVisible();
+  expect(brain.calledWith('POST', '/v1/uploads').at(-1)!.body).toMatchObject({
+    title: 'Halcyon visit',
+    diarize: true,
+  });
+});

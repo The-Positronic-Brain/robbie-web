@@ -4663,3 +4663,66 @@ h2.space__name {
   padding: 0;
   box-shadow: none;
 }
+
+/* Where it goes and who speaks, side by side; they wrap rather than grow sideways. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-width: 0;
+}
+
+.dock__head {
+  flex-wrap: wrap;
+}
+
+.voices {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13.5px;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Heavier and filled, so it reads as on without its colour. */
+.voices[aria-checked='true'] {
+  font-weight: 700;
+  color: var(--surface);
+  background: var(--ink);
+  border: 2px solid var(--ink);
+}
+
+.voices:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.notename {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.notename h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notename__edit {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.notename__auto {
+  margin: 0;
+  font-size: 13px;
+}

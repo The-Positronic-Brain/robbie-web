@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { MissionListItem } from '@robbie-brain/sdk';
 import { Flag, Plus } from 'lucide-react';
 import { useClient } from '../session';
-import { useLatest, useNoteDeleted } from '../hooks';
+import { useLatest, useNotesChanged } from '../hooks';
 import {
   Destination,
   SpaceFilter,
@@ -46,7 +46,7 @@ export function Missions() {
   useEffect(load, [client, view.ids.join(',')]);
   const loadNow = useRef(load);
   loadNow.current = load;
-  useNoteDeleted(useCallback(() => loadNow.current(), []));
+  useNotesChanged(useCallback(() => loadNow.current(), []));
 
   const sorted = [...(missions ?? [])].sort(
     (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state),

@@ -46,7 +46,8 @@ export function Attention() {
   // for. Best-effort like every other use of the stream: a dropped frame costs a refresh.
   useEffect(() => {
     return subscribe((change) => {
-      if (/^(notification\.created|capture\.deleted)$/.test(change.eventType ?? '')) load();
+      if (/^(notification\.created|capture\.(deleted|renamed))$/.test(change.eventType ?? ''))
+        load();
     });
   }, [subscribe, load]);
 

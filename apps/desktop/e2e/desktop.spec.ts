@@ -233,7 +233,7 @@ test('a note still being transcribed says so instead of hiding', async ({ page }
 test('asking for speaker labels is a deliberate choice, not a default', async ({ page }) => {
   await page.goto('/#/voice');
   // Diarization roughly doubles the work and most notes are one voice (ADR 0018).
-  await expect(page.getByLabel(/more than one person/i)).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Several people speaking' })).not.toBeChecked();
 });
 
 /**

@@ -14,7 +14,8 @@ import {
   useDestination,
   useViewScope,
 } from '../components/Spaces';
-import { useKeptRecording, KeptRecording } from '../components/KeptRecording';
+import { useKeptRecording, KeptRecording, type Take } from '../components/KeptRecording';
+import { RecordingSaved, VoicesSwitch, type SavedRecording } from '../components/Capture';
 import { useLatest } from '../hooks';
 import { writableSpaces } from '../access';
 import { noteStage } from '../home';
@@ -220,7 +221,9 @@ export function Composer({
   const transport = useVoiceTransport();
   const recorder = useRecorder();
   const [title, setTitle] = useState('');
-  const [diarize, setDiarize] = useState(false);
+  /** Back to one voice after each recording: several cost the server about double. */
+  const [several, setSeveral] = useState(false);
+  const [saved, setSaved] = useState<SavedRecording | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const destination = useDestination();
@@ -228,32 +231,46 @@ export function Composer({
   const kept = useKeptRecording(recorder, (audio) => send(audio));
 
   const send = useCallback(
-    (audio: RecordedAudio) => {
+    (audio: RecordedAudio | Take) => {
+      const take: Take = 'several' in audio ? audio : { ...audio, title: title.trim(), several };
+      setTitle('');
+      setSeveral(false);
+      setSaved(null);
       setProgress(0);
       setError(null);
       transport
         .upload(
           client,
-          audio,
+          take,
           {
             spaceId,
-            ...(title.trim() ? { title: title.trim() } : {}),
+            ...(take.title ? { title: take.title } : {}),
             ...(missionId ? { missionId } : {}),
-            ...(diarize ? { diarize: true } : {}),
+            ...(take.several ? { diarize: true } : {}),
           },
           setProgress,
         )
-        .then(() => {
-          setTitle('');
+        .then(({ evidenceId }) => {
+          setSaved({ evidenceId, spaceName: destination.space?.name ?? '', title: take.title });
           onCaptured();
         })
         .catch((cause: unknown) => {
-          kept.keep(audio);
+          kept.keep(take);
           setError(cause);
         })
         .finally(() => setProgress(null));
     },
-    [client, transport, spaceId, title, missionId, diarize, onCaptured, kept.keep],
+    [
+      client,
+      transport,
+      spaceId,
+      destination.space?.name,
+      title,
+      missionId,
+      several,
+      onCaptured,
+      kept.keep,
+    ],
   );
 
   const recording = recorder.state === 'recording';
@@ -261,6 +278,7 @@ export function Composer({
 
   const toggle = useCallback(() => {
     if (!recording) {
+      setSaved(null);
       recorder.start();
       return;
     }
@@ -273,7 +291,10 @@ export function Composer({
 
   return (
     <section className="recorder">
-      <Destination destination={destination} disabled={busy} />
+      <div className="chips">
+        <Destination destination={destination} disabled={busy} />
+        <VoicesSwitch several={several} onChange={setSeveral} disabled={busy} />
+      </div>
       <div className="recorder__main">
         <button
           type="button"
@@ -307,7 +328,14 @@ export function Composer({
               />
             </span>
             {recording ? (
-              <button type="button" className="btn btn--small" onClick={recorder.cancel}>
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={() => {
+                  recorder.cancel();
+                  setSeveral(false);
+                }}
+              >
                 Discard
               </button>
             ) : null}
@@ -322,18 +350,6 @@ export function Composer({
               aria-label="Note title"
               disabled={busy}
             />
-            <label className="recorder__opt">
-              <input
-                type="checkbox"
-                checked={diarize}
-                onChange={(event) => setDiarize(event.target.checked)}
-                disabled={busy || recording}
-              />
-              {/* Off by default: most notes are one voice, and asking costs real GPU time. */}
-              <span title="Label who spoke. Slower, and only worth it for a conversation.">
-                More than one person
-              </span>
-            </label>
           </div>
         </div>
       </div>
@@ -343,6 +359,7 @@ export function Composer({
           Uploading… {Math.round(progress * 100)}%
         </p>
       ) : null}
+      <RecordingSaved saved={saved} onDone={() => setSaved(null)} onRenamed={onCaptured} />
       {recorder.error ? <p className="error">{recorder.error}</p> : null}
       <ErrorNote error={error} />
       <KeptRecording

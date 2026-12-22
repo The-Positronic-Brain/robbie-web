@@ -33,6 +33,7 @@ export interface StubNote {
   ingest_state?: string;
   at: string;
   claims?: { proposed?: number; accepted?: number; in_doubt?: number };
+  title_is_auto?: boolean;
   /** Claims shown under the note on a mission it is linked to. */
   mission_claims?: Record<string, unknown>[];
 }
@@ -127,6 +128,11 @@ export class BrainStub {
   deletion = new Map<string, Record<string, unknown>>();
   /** Set to refuse the next deletion with this status. */
   refuseDeletion: number | null = null;
+  /** A server from before names could be changed. */
+  noRename = false;
+  /** Set to refuse renaming a note that exists, or the next upload. */
+  refuseRename = false;
+  refuseUpload = false;
   /** The organization the next sign-in lands in. */
   organization = 'org-1';
   private sockets: { send(data: string): void }[] = [];
@@ -215,7 +221,7 @@ export class BrainStub {
       kind: note.kind,
       source_type: 'user',
       title: note.title,
-      title_is_auto: false,
+      title_is_auto: note.title_is_auto ?? false,
       preview: note.text,
       captured_at: note.at,
       created_at: note.at,
@@ -619,6 +625,34 @@ export class BrainStub {
       if (answered) return send(answered.status, answered.body);
     }
 
+    if (path.startsWith('/v1/uploads')) {
+      if (this.refuseUpload) return problem(503, 'Storage is busy.');
+      const done = method !== 'POST';
+      return send(done ? 200 : 201, {
+        upload_id: 'up-1',
+        space_id: String(body?.space_id ?? ''),
+        status: done ? 'completed' : 'open',
+        byte_size: Number(body?.byte_size ?? 0),
+        received_bytes: 0,
+        max_chunk_bytes: 1048576,
+        evidence_id: done ? 'ev-new' : null,
+      });
+    }
+    const named = /^\/v1\/evidence\/([^/]+)$/.exec(path);
+    if (named && method === 'PATCH') {
+      if (this.noRename) {
+        return send(404, { statusCode: 404, message: `Route PATCH:${path} not found` });
+      }
+      const note = this.notes.find((n) => n.id === named[1]);
+      if (!note && named[1] !== 'ev-new') return problem(404, 'Not found.');
+      if (this.refuseRename) return problem(403, 'You cannot write here.');
+      const title = body?.title as string | null;
+      if (note) {
+        note.title = title ?? 'Robbie’s name';
+        note.title_is_auto = title === null;
+      }
+      return send(200, { title: note?.title ?? title, title_is_auto: title === null });
+    }
     if (path === '/v1/captures') {
       return send(201, { evidence_id: 'ev-1', status: 'received' });
     }

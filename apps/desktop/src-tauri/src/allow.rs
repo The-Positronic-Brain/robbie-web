@@ -76,6 +76,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/admin/people/{}",
             "/v1/spaces/{}/members/{}",
             "/v1/evidence/{}/transcript",
+            "/v1/evidence/{}",
         ],
     ),
     ("PUT", &["/v1/attention/preferences"]),
@@ -185,6 +186,13 @@ mod tests {
             assert_eq!(allowed("POST", path), Some(Method::POST), "{path}");
         }
         assert_eq!(allowed("DELETE", "/v1/notes/n-1"), None);
+    }
+
+    #[test]
+    fn a_note_can_be_renamed() {
+        assert_eq!(allowed("PATCH", "/v1/evidence/e-1"), Some(Method::PATCH));
+        assert_eq!(allowed("PATCH", "/v1/evidence"), None);
+        assert_eq!(allowed("PATCH", "/v1/evidence/e-1/content"), None);
     }
 
     #[test]

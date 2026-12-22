@@ -488,3 +488,69 @@ test('a mission page names its organization', async ({ page }) => {
   await visit(page, `/missions/${PORTO}`);
   await expect(page.locator('.crumb .spacetag')).toContainText('Porto');
 });
+
+const renaming = (page: Page) => page.getByRole('dialog', { name: 'Name this note' });
+const pencil = (page: Page) => page.getByRole('button', { name: 'Rename' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+
+test('an open note is renamed from its pencil or its title', async ({ page }) => {
+  brain.notes[0]!.title_is_auto = true;
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await expect(page.getByText('Automatic name')).toBeVisible();
+  await pencil(page).click();
+  const field = renaming(page).getByRole('textbox', { name: 'Name' });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Porto call');
+  await expect(renaming(page)).toContainText('This is an automatic name.');
+  await field.fill('Printer quote');
+  await page.keyboard.press('Enter');
+  await expect(heading(page)).toHaveText('Printer quote');
+  await expect(page.getByText('Automatic name')).toHaveCount(0);
+  await expect(pencil(page)).toBeFocused();
+
+  await heading(page).click();
+  await field.fill('');
+  await renaming(page).getByRole('button', { name: 'Save' }).click();
+  await expect(heading(page)).toHaveText('Robbie’s name');
+  expect(brain.calledWith('PATCH', '/v1/evidence/n-1').at(-1)!.body).toEqual({ title: null });
+});
+
+test('a refused name keeps the dialog open and says why', async ({ page }) => {
+  brain.refuseRename = true;
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await pencil(page).click();
+  await renaming(page).getByRole('textbox', { name: 'Name' }).fill('Other');
+  await page.keyboard.press('Enter');
+  await expect(renaming(page).getByRole('alert')).toContainText('You cannot write here.');
+  await page.keyboard.press('Escape');
+  await expect(heading(page)).toHaveText('Porto call');
+});
+
+test('no pencil on a server without the route', async ({ page }) => {
+  brain.noRename = true;
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await expect(heading(page)).toHaveText('Porto call');
+  await expect.poll(() => brain.calls.filter((c) => c.method === 'PATCH').length).toBe(1);
+  await expect(pencil(page)).toHaveCount(0);
+});
+
+test('a name changed on another device shows in the list', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/notes');
+  await expect(row(page, 'Porto call')).toBeVisible();
+  await page.waitForTimeout(300);
+  brain.notes[0]!.title = 'Printer quote';
+  brain.announce('evidence.renamed');
+  await expect(row(page, 'Printer quote')).toBeVisible();
+});
+
+test('somebody who can only read has no pencil', async ({ page }) => {
+  brain.spaces.find((s) => s.id === 's-porto')!.members['u-ines'] = 'reader';
+  await signIn(page, 'ines');
+  await visit(page, '/notes/n-1');
+  await expect(heading(page)).toHaveText('Porto call');
+  await expect(pencil(page)).toHaveCount(0);
+});

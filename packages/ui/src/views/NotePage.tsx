@@ -10,6 +10,10 @@ import { SpaceTag } from '../components/Spaces';
 import { formatDuration } from '../voice';
 import { isMissingRoute } from '../notes';
 import { useLatest } from '../hooks';
+import { Pencil } from 'lucide-react';
+import { writableSpaces } from '../access';
+import { canRename, renameNote } from '../rename-api';
+import { RenameDialog } from '../components/RenameNote';
 import { useCitableMissions, VoiceNoteBody } from './VoiceNotes';
 
 /** One note: its recording or its words, and the missions it belongs to. */
@@ -97,7 +101,7 @@ function OneNote({ noteId }: { noteId: string }) {
       <div className="page-head">
         <div style={{ minWidth: 0 }}>
           {crumb}
-          <h1>{note.title ?? 'Untitled note'}</h1>
+          <NoteName note={note} onRenamed={load} />
           <p className="noterow__meta">
             <time dateTime={note.captured_at}>{new Date(note.captured_at).toLocaleString()}</time>
             {note.duration_ms !== null ? <span>{formatDuration(note.duration_ms)}</span> : null}
@@ -117,6 +121,57 @@ function OneNote({ noteId }: { noteId: string }) {
         spaceId={note.space_id}
         onDeleting={onDeleting}
       />
+    </>
+  );
+}
+
+/** The note's name; tapping it, or the pencil beside it, changes it. */
+function NoteName({ note, onRenamed }: { note: NoteDetail; onRenamed: () => void }) {
+  const { client } = useClient();
+  const { me, announce, say } = useSession();
+  const [possible, setPossible] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const writable = writableSpaces(me?.spaces ?? []).some((s) => s.id === note.space_id);
+  useEffect(() => {
+    let current = true;
+    if (writable) void canRename(client).then((can) => current && setPossible(can));
+    return () => {
+      current = false;
+    };
+  }, [client, writable]);
+  const can = writable && possible;
+
+  return (
+    <>
+      <div className="notename">
+        <h1 onClick={can ? () => setRenaming(true) : undefined}>{note.title ?? 'Untitled note'}</h1>
+        {can ? (
+          <button
+            type="button"
+            className="btn btn--small notename__edit"
+            aria-label="Rename"
+            title="Rename"
+            aria-haspopup="dialog"
+            onClick={() => setRenaming(true)}
+          >
+            <Pencil size={16} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      {note.title_is_auto ? <p className="muted notename__auto">Automatic name</p> : null}
+      {renaming ? (
+        <RenameDialog
+          name={note.title ?? ''}
+          automatic={note.title_is_auto}
+          onClose={() => setRenaming(false)}
+          save={async (typed) => {
+            await renameNote(client, note.id, typed);
+            say('Name saved');
+            announce({ eventType: 'evidence.renamed' });
+            onRenamed();
+          }}
+        />
+      ) : null}
     </>
   );
 }

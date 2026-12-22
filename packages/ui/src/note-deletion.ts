@@ -7,12 +7,16 @@ export interface ChangeLike {
 
 const DELETION = /^(capture|evidence|note)\.(deleted|erased)$/;
 
+const RENAME = /^(capture|evidence|note)\.renamed$/;
+
 /**
  * A deletion changes a note and the claims that rested on it, so listeners hear it as both,
  * whatever the server calls the event.
  */
 export function asHeard<T extends ChangeLike>(change: T): ChangeLike[] {
-  return DELETION.test(change.eventType ?? '')
+  const type = change.eventType ?? '';
+  if (RENAME.test(type)) return [{ eventType: 'capture.renamed' }];
+  return DELETION.test(type)
     ? [{ eventType: 'capture.deleted' }, { eventType: 'claim.deleted' }]
     : [change];
 }

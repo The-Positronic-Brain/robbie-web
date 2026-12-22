@@ -31,6 +31,7 @@ test('a deletion is heard as a change to notes and to claims, under any of its n
       ['capture.deleted', 'claim.deleted'],
     );
   }
+  assert.deepEqual(asHeard({ eventType: 'evidence.renamed' }), [{ eventType: 'capture.renamed' }]);
   assert.deepEqual(asHeard({ eventType: 'capture.created' }), [{ eventType: 'capture.created' }]);
 });
 

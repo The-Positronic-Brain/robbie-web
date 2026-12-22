@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { useLatest, useNoteDeleted } from '../hooks';
+import { useLatest, useNotesChanged } from '../hooks';
 import { SpaceFilter, SpaceTag, useViewScope } from '../components/Spaces';
 import type { SearchResponse } from '@robbie-brain/sdk';
 import { useClient } from '../session';
@@ -19,7 +19,7 @@ export function Search() {
   /** The words of the results on screen. */
   const asked = useRef('');
   // A deleted note leaves the results at once; the same search is made again.
-  useNoteDeleted(
+  useNotesChanged(
     useCallback(() => {
       if (!asked.current) return;
       const current = latest();

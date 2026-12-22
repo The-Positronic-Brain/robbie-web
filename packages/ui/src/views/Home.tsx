@@ -24,7 +24,9 @@ import { useClient, useSession, useVoiceTransport } from '../session';
 import { Loading } from '../components/Bits';
 import { isAdministrator, organizationRole } from '../access';
 import { Destination, SpaceTag, useDestination } from '../components/Spaces';
-import { useKeptRecording, KeptRecording } from '../components/KeptRecording';
+import { useKeptRecording, KeptRecording, type Take } from '../components/KeptRecording';
+import { RecordingSaved, VoicesSwitch, type SavedRecording } from '../components/Capture';
+import { MAX_NAME } from '../rename-api';
 import { useHousehold } from '../components/Household';
 import { SuggestionsRow } from './Suggestions';
 import { formatDuration, pickMediaType, useRecorder, type RecordedAudio } from '../voice';
@@ -750,6 +752,7 @@ export function CaptureDock({ onCaptured }: { onCaptured?: () => void }) {
   const { spaceIds } = useSession();
   const destination = useDestination();
   const { spaceId, spaces } = destination;
+  const [several, setSeveral] = useState(false);
 
   if (spaceIds.length > 0 && spaces.length === 0) {
     return (
@@ -768,14 +771,23 @@ export function CaptureDock({ onCaptured }: { onCaptured?: () => void }) {
     <div className="dock">
       <div className="dock__head">
         <h2 className="dock__title">Capture</h2>
-        <Destination destination={destination} />
+        <div className="chips">
+          <Destination destination={destination} />
+          {canRecord() ? <VoicesSwitch several={several} onChange={setSeveral} /> : null}
+        </div>
       </div>
       {spaceId ? null : (
         <p className="muted" role="status">
           Choose where notes are saved before you write or record one.
         </p>
       )}
-      <VoiceCapture spaceId={spaceId} spaceName={spaceName} onCaptured={onCaptured} />
+      <VoiceCapture
+        spaceId={spaceId}
+        spaceName={spaceName}
+        several={several}
+        setSeveral={setSeveral}
+        onCaptured={onCaptured}
+      />
       <TextCapture spaceId={spaceId} spaceName={spaceName} onCaptured={onCaptured} />
     </div>
   );
@@ -851,46 +863,65 @@ function TextCapture({
   );
 }
 
+const canRecord = () =>
+  typeof navigator !== 'undefined' &&
+  typeof navigator.mediaDevices?.getUserMedia === 'function' &&
+  pickMediaType() !== null;
+
 function VoiceCapture({
   spaceId,
   spaceName,
+  several,
+  setSeveral,
   onCaptured,
 }: {
   spaceId: string;
   spaceName: string;
+  several: boolean;
+  setSeveral: (several: boolean) => void;
   onCaptured?: (() => void) | undefined;
 }) {
   const { client } = useClient();
   const transport = useVoiceTransport();
   const recorder = useRecorder();
   const [progress, setProgress] = useState<number | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedRecording | null>(null);
+  const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const supported = useRef(
-    typeof navigator !== 'undefined' &&
-      typeof navigator.mediaDevices?.getUserMedia === 'function' &&
-      pickMediaType() !== null,
-  ).current;
+  const supported = useRef(canRecord()).current;
 
   const kept = useKeptRecording(recorder, (audio) => send(audio, { spaceId, spaceName }));
 
   const send = useCallback(
-    (audio: RecordedAudio, to: { spaceId: string; spaceName: string }) => {
+    (audio: RecordedAudio | Take, to: { spaceId: string; spaceName: string }) => {
+      const take: Take = 'several' in audio ? audio : { ...audio, title: title.trim(), several };
+      setTitle('');
+      setSeveral(false);
+      setSaved(null);
       setProgress(0);
       setError(null);
       transport
-        .upload(client, audio, { spaceId: to.spaceId }, setProgress)
-        .then(() => {
-          setMessage(`Saved to ${to.spaceName}. The words follow once it is transcribed.`);
+        .upload(
+          client,
+          take,
+          {
+            spaceId: to.spaceId,
+            ...(take.title ? { title: take.title } : {}),
+            ...(take.several ? { diarize: true } : {}),
+          },
+          setProgress,
+        )
+        .then(({ evidenceId }) => {
+          setSaved({ evidenceId, spaceName: to.spaceName, title: take.title });
           onCaptured?.();
         })
         .catch((cause: unknown) => {
-          kept.keep(audio);
+          kept.keep(take);
           setError(cause instanceof Error ? cause.message : String(cause));
         })
         .finally(() => setProgress(null));
     },
-    [client, transport, onCaptured, kept.keep],
+    [client, transport, title, several, setSeveral, onCaptured, kept.keep],
   );
 
   if (!supported) {
@@ -914,7 +945,7 @@ function VoiceCapture({
         aria-pressed={live}
         disabled={busy || (!live && !spaceId)}
         onClick={() => {
-          setMessage(null);
+          setSaved(null);
           if (!live) return recorder.start();
           void recorder.stop().then((audio) => audio && send(audio, { spaceId, spaceName }));
         }}
@@ -934,7 +965,23 @@ function VoiceCapture({
               <span className="dock__rec" aria-hidden="true" /> Recording{' '}
               <span className="mono">{formatDuration(recorder.elapsedMs)}</span>
             </p>
-            <button type="button" className="btn btn--small" onClick={recorder.cancel}>
+            <input
+              className="input"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Name (optional)"
+              aria-label="Name (optional)"
+              maxLength={MAX_NAME}
+            />
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => {
+                recorder.cancel();
+                setTitle('');
+                setSeveral(false);
+              }}
+            >
               Discard
             </button>
           </>
@@ -946,9 +993,11 @@ function VoiceCapture({
             <p className="dock__hint">Saved the moment you stop. Robbie transcribes it.</p>
           </>
         )}
-        <p className="dock__status" role="status">
-          {message}
-        </p>
+        <RecordingSaved
+          saved={saved}
+          onDone={() => setSaved(null)}
+          onRenamed={() => onCaptured?.()}
+        />
         {recorder.error || error ? (
           <p className="error" role="alert">
             {recorder.error ?? error}
