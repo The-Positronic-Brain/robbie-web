@@ -10,7 +10,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SpaceTag } from '../components/Spaces';
-import { useClient } from '../session';
+import { MoveMission } from '../components/MoveMission';
+import { useClient, useSession } from '../session';
 import { useLatest, useNotesChanged } from '../hooks';
 import { Claim } from '../components/Claim';
 import { MissionNotes } from '../components/MissionNotes';
@@ -71,6 +72,16 @@ function OneMission({ missionId }: { missionId: string }) {
 
   useEffect(load, [load]);
   useNotesChanged(load);
+  /** The mission that was heard to move while open: it may be out of this person's sight. */
+  const [moved, setMoved] = useState('');
+  const { subscribe } = useSession();
+  useEffect(
+    () =>
+      subscribe((change) => {
+        if (change.eventType === 'mission.moved') setMoved(missionId);
+      }),
+    [subscribe, missionId],
+  );
 
   if (error && !snapshot)
     return (
@@ -78,7 +89,15 @@ function OneMission({ missionId }: { missionId: string }) {
         <p className="crumb">
           <Link to="/missions">Missions</Link>
         </p>
-        <ErrorNote error={error} />
+        {moved === missionId && (error as { status?: number }).status === 404 ? (
+          <div role="alert">
+            <Empty title="This mission is no longer here">
+              <Link to="/missions">Back to missions</Link>
+            </Empty>
+          </div>
+        ) : (
+          <ErrorNote error={error} />
+        )}
       </div>
     );
   if (!snapshot) return <Loading rows={6} />;
@@ -116,6 +135,12 @@ function OneMission({ missionId }: { missionId: string }) {
         state={mission.state}
         reason={mission.state_reason}
         onMoved={load}
+      />
+      <MoveMission
+        missionId={mission.id}
+        spaceId={mission.space_id}
+        version={snapshot.version}
+        onChanged={load}
       />
 
       {mission.definition_of_done ? (

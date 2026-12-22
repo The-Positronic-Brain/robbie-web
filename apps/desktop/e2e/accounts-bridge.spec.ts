@@ -230,3 +230,40 @@ test('a note is deleted through the bridge', async ({ page }) => {
     true,
   );
 });
+
+test('a mission is moved through the bridge', async ({ page }) => {
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const answer = (body) => Promise.resolve({ status: 200, body: JSON.stringify(body) });
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command !== 'brain_request') return invoke(command, args);
+      const path = args.path.split('?')[0];
+      if (path === '/v1/me') {
+        return invoke(command, args).then((reply) => {
+          const me = JSON.parse(reply.body);
+          me.spaces[1].role = 'owner';
+          return { status: 200, body: JSON.stringify(me) };
+        });
+      }
+      if (path === '/v1/missions/mission-1/move') {
+        invoke(command, args).catch(() => {});
+        if (args.method === 'POST') return answer({ space_id: 'space-2', version: 2 });
+        return answer({
+          can_move: true, notes_unlinked: 0, claims_unlinked: 0, entities_unlinked: 0,
+          questions: 0, decisions: 0,
+        });
+      }
+      return invoke(command, args);
+    };
+  `);
+  await page.goto('/#/missions/mission-1');
+  await page.getByRole('button', { name: 'Move to another organization' }).click();
+  const asked = page.getByRole('dialog', { name: 'Move this mission' });
+  await asked.getByRole('radio', { name: /Research/ }).check();
+  await asked.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to Research.' })).toBeVisible();
+  const sent = (await calls(page)) as unknown as { args: { method?: string; path?: string } }[];
+  expect(
+    sent.some((c) => c.args.method === 'POST' && c.args.path === '/v1/missions/mission-1/move'),
+  ).toBe(true);
+});

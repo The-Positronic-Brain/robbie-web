@@ -88,7 +88,8 @@ export class BrainStub {
     },
   ];
   /** Mission titles by space, to see who is shown what. */
-  missions = [
+  /** `origin` is the space a moved mission was made in, which its id keeps naming. */
+  missions: { space_id: string; title: string; origin?: string }[] = [
     { space_id: 's-ines', title: 'Ines private plan' },
     { space_id: 's-lucia', title: 'Lucia private plan' },
     { space_id: 's-porto', title: 'Porto launch' },
@@ -133,6 +134,9 @@ export class BrainStub {
   /** Set to refuse renaming a note that exists, or the next upload. */
   refuseRename = false;
   refuseUpload = false;
+  /** Who may move missions, and what the next move is refused with. */
+  canMove = true;
+  refuseMove: number | null = null;
   /** The organization the next sign-in lands in. */
   organization = 'org-1';
   private sockets: { send(data: string): void }[] = [];
@@ -238,7 +242,7 @@ export class BrainStub {
   }
 
   private mission(id: string) {
-    const at = this.missions.findIndex((m, i) => `m-${i}-${m.space_id}` === id);
+    const at = this.missions.findIndex((m, i) => `m-${i}-${m.origin ?? m.space_id}` === id);
     return this.missions[at] ? { id, ...this.missions[at] } : undefined;
   }
 
@@ -421,7 +425,8 @@ export class BrainStub {
     const snapshot = path.match(/^\/v1\/missions\/(m-[^/]+)$/);
     if (snapshot && method === 'GET') {
       const mission = this.mission(snapshot[1]!)!;
-      if (this.removed.has(mission.id)) return { status: 404, body: { status: 404 } };
+      if (this.removed.has(mission.id) || !readable(mission.space_id))
+        return { status: 404, body: { status: 404 } };
       const note = (id: string) => this.notes.find((n) => n.id === id)!;
       const linked = [...this.links]
         .map((pair) => pair.split(' '))
@@ -656,6 +661,27 @@ export class BrainStub {
     if (path === '/v1/captures') {
       return send(201, { evidence_id: 'ev-1', status: 'received' });
     }
+    const moving = /^\/v1\/missions\/m-(\d+)-[^/]+\/move$/.exec(path);
+    if (moving) {
+      const at = Number(moving[1]);
+      const mission = this.missions[at]!;
+      const id = `m-${at}-${mission.origin ?? mission.space_id}`;
+      const linked = [...this.links].filter((pair) => pair.startsWith(`${id} `)).length;
+      const effect = { notes_unlinked: linked, claims_unlinked: 0 };
+      if (method === 'GET') {
+        return send(200, {
+          can_move: this.canMove,
+          ...effect,
+          entities_unlinked: 0,
+          questions: 0,
+          decisions: 0,
+        });
+      }
+      if (this.refuseMove) return problem(this.refuseMove, 'It changed meanwhile.');
+      mission.origin ??= mission.space_id;
+      mission.space_id = String(body?.to_space_id);
+      return send(200, { mission_id: id, space_id: mission.space_id, version: 2, ...effect });
+    }
     if (path === '/v1/missions' && method === 'POST') {
       const space_id = String(body?.space_id);
       this.missions.push({ space_id, title: String(body?.title) });
@@ -667,7 +693,7 @@ export class BrainStub {
           .map((m, i) => ({ ...m, at: i }))
           .filter((m) => asked.includes(m.space_id) && mine.some((s) => s.id === m.space_id))
           .map((m) => ({
-            id: `m-${m.at}-${m.space_id}`,
+            id: `m-${m.at}-${m.origin ?? m.space_id}`,
             space_id: m.space_id,
             title: m.title,
             objective: 'Ship it',

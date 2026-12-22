@@ -554,3 +554,78 @@ test('somebody who can only read has no pencil', async ({ page }) => {
   await expect(heading(page)).toHaveText('Porto call');
   await expect(pencil(page)).toHaveCount(0);
 });
+
+const mover = (page: Page) => page.getByRole('button', { name: 'Move to another organization' });
+const moveDialog = (page: Page) => page.getByRole('dialog', { name: 'Move this mission' });
+
+test('a mission is moved after saying what stays behind', async ({ page }) => {
+  brain.links.add(`${PORTO} n-1`);
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await mover(page).focus();
+  await page.keyboard.press('Enter');
+  const asked = moveDialog(page);
+  await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(asked.getByRole('button', { name: 'Move', exact: true })).toBeDisabled();
+  await asked.getByRole('radio', { name: /Personal Only you/ }).check();
+  await expect(asked).toContainText('Only you will see it.');
+  await expect(asked).toContainText('People in Porto will no longer see it.');
+  await expect(asked).toContainText('1 note stays in Porto and leaves the mission.');
+  await expect(asked).toContainText('Links to those notes are not restored if you move it back.');
+  await asked.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to Personal.' })).toBeVisible();
+  await expect(page.locator('.crumb .spacetag')).toContainText('Personal');
+  expect(brain.calledWith('POST', `/v1/missions/${PORTO}/move`)[0]!.body).toEqual({
+    to_space_id: 's-lucia',
+    expected_version: 1,
+  });
+});
+
+test('a refused move keeps the mission where it was and says why', async ({ page }) => {
+  brain.refuseMove = 409;
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await mover(page).click();
+  await moveDialog(page)
+    .getByRole('radio', { name: /Personal/ })
+    .check();
+  await moveDialog(page).getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(moveDialog(page).getByRole('alert')).toContainText('It changed meanwhile.');
+  await page.keyboard.press('Escape');
+  await expect(mover(page)).toBeFocused();
+  await expect(page.locator('.crumb .spacetag')).toContainText('Porto');
+});
+
+test('no move is offered to somebody who may not move it', async ({ page }) => {
+  brain.canMove = false;
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await expect(page.getByRole('heading', { name: 'Porto launch' })).toBeVisible();
+  await expect
+    .poll(() => brain.calledWith('GET', `/v1/missions/${PORTO}/move`).length)
+    .toBeGreaterThan(0);
+  await expect(mover(page)).toHaveCount(0);
+});
+
+test('an open mission that moved out of sight says so and leads back', async ({ page }) => {
+  await signIn(page);
+  await visit(page, `/missions/${PORTO}`);
+  await expect(page.getByRole('heading', { name: 'Porto launch' })).toBeVisible();
+  await page.waitForTimeout(300);
+  brain.missions[2] = { space_id: 's-ines', origin: 's-porto', title: 'Porto launch' };
+  brain.announce('mission.moved_away');
+  await expect(page.getByText('This mission is no longer here')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to missions' }).click();
+  await expect(page.getByRole('link', { name: /Lucia private plan/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Porto launch/ })).toHaveCount(0);
+});
+
+test('the list of missions follows a move made elsewhere', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/missions');
+  await expect(page.getByRole('link', { name: /Porto launch/ })).toBeVisible();
+  await page.waitForTimeout(300);
+  brain.missions[2] = { space_id: 's-ines', origin: 's-porto', title: 'Porto launch' };
+  brain.announce('mission.moved_away');
+  await expect(page.getByRole('link', { name: /Porto launch/ })).toHaveCount(0);
+});

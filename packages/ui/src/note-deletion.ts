@@ -7,6 +7,7 @@ export interface ChangeLike {
 
 const DELETION = /^(capture|evidence|note)\.(deleted|erased)$/;
 
+const MOVE = /^mission\.(moved(_\w+)?|arrived)$/;
 const RENAME = /^(capture|evidence|note)\.renamed$/;
 
 /**
@@ -15,6 +16,7 @@ const RENAME = /^(capture|evidence|note)\.renamed$/;
  */
 export function asHeard<T extends ChangeLike>(change: T): ChangeLike[] {
   const type = change.eventType ?? '';
+  if (MOVE.test(type)) return [{ eventType: 'mission.moved' }];
   if (RENAME.test(type)) return [{ eventType: 'capture.renamed' }];
   return DELETION.test(type)
     ? [{ eventType: 'capture.deleted' }, { eventType: 'claim.deleted' }]

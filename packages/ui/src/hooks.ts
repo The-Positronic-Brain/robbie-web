@@ -98,15 +98,15 @@ export function useLatest(): () => () => boolean {
 }
 
 /**
- * Runs when a note is deleted or renamed, here or elsewhere: for screens that show what came
- * from notes.
+ * Runs when a note is deleted or renamed, or a mission moves, here or elsewhere: for screens that
+ * show any of those.
  */
 export function useNotesChanged(reload: () => void): void {
   const { subscribe } = useSession();
   useEffect(
     () =>
       subscribe((change) => {
-        if (/^capture\.(deleted|renamed)$/.test(change.eventType ?? '')) reload();
+        if (/^(capture\.(deleted|renamed)|mission\.moved)$/.test(change.eventType ?? '')) reload();
       }),
     [subscribe, reload],
   );

@@ -5,7 +5,7 @@ import { useClient } from '../session';
 import { ErrorNote, Loading, Panel } from './Bits';
 import { LinkNotice, useCanDecide, useLinkActions, type Pair } from './Links';
 import { isMissingRoute, reasonWords } from '../notes';
-import { useLatest } from '../hooks';
+import { useLatest, useNotesChanged } from '../hooks';
 
 /** The missions of one note: the ones somebody linked, the ones it may belong to, and adding. */
 export function NoteMissionsPanel({
@@ -43,7 +43,10 @@ export function NoteMissionsPanel({
       });
   }, [client, noteId, latest, onGone]);
   useEffect(load, [load]);
+  useNotesChanged(load);
 
+  const [moves, setMoves] = useState(0);
+  useNotesChanged(useCallback(() => setMoves((n) => n + 1), []));
   useEffect(() => {
     if (!canDecide) return;
     client
@@ -51,7 +54,7 @@ export function NoteMissionsPanel({
       // Only this space: a private note never reaches a shared mission.
       .then(({ items }) => setMissions(items.filter((m) => m.space_id === spaceId)))
       .catch(setError);
-  }, [client, spaceId, canDecide]);
+  }, [client, spaceId, canDecide, moves]);
 
   const actions = useLinkActions((_pair, stale) => {
     setChosen('');

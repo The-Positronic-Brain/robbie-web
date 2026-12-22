@@ -25,7 +25,7 @@ export function rememberTransport(client: RobbieClient, send: typeof fetch): Rob
 
 export async function request<T>(
   client: RobbieClient,
-  method: 'GET' | 'DELETE' | 'PATCH',
+  method: 'GET' | 'DELETE' | 'PATCH' | 'POST',
   path: string,
   json?: unknown,
 ): Promise<T> {

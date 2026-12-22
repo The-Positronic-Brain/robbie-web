@@ -18,6 +18,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/missions",
             "/v1/missions/{}",
             "/v1/missions/{}/timeline",
+            "/v1/missions/{}/move",
             "/v1/notes",
             "/v1/notes/{}",
             "/v1/evidence/{}/missions",
@@ -46,6 +47,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/spaces/{}/leave",
             "/v1/missions",
             "/v1/missions/{}/transitions",
+            "/v1/missions/{}/move",
             "/v1/missions/{}/notes",
             "/v1/missions/{}/notes/{}/unlink",
             "/v1/missions/{}/notes/{}/dismiss",
@@ -186,6 +188,18 @@ mod tests {
             assert_eq!(allowed("POST", path), Some(Method::POST), "{path}");
         }
         assert_eq!(allowed("DELETE", "/v1/notes/n-1"), None);
+    }
+
+    #[test]
+    fn a_mission_can_be_moved() {
+        for method in ["GET", "POST"] {
+            assert!(
+                allowed(method, "/v1/missions/m-1/move").is_some(),
+                "{method}"
+            );
+        }
+        assert_eq!(allowed("DELETE", "/v1/missions/m-1/move"), None);
+        assert_eq!(allowed("POST", "/v1/missions/m-1"), None);
     }
 
     #[test]
