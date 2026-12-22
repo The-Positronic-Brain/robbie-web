@@ -300,3 +300,47 @@ test('a half-edited list of subjects does not follow to another mission', async 
   await expect(page.getByRole('heading', { name: 'Lucia private plan' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 });
+
+test('suggestions are read a part at a time', async ({ page }) => {
+  brain.emptyPages = 9;
+  await signIn(page);
+  await visit(page, '/suggestions');
+  await expect(page.getByText('Nothing found yet')).toBeVisible();
+  const read = () => brain.calls.filter((c) => c.path === '/v1/mission-suggestions').length;
+  const first = read();
+  await page.waitForTimeout(300);
+  expect(read()).toBe(first);
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByRole('link', { name: 'Open Porto call' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
+});
+
+test('a new note does not push a loaded one out of the list', async ({ page }) => {
+  const day = (n: number) => `2026-11-${String(n).padStart(2, '0')}T10:00:00Z`;
+  brain.notes = [9, 8, 7, 6, 5].map((n) => note(`d${n}`, { title: `Day ${n}`, at: day(n) }));
+  brain.pageSize = 2;
+  await signIn(page);
+  await visit(page, '/notes');
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByRole('link', { name: /Day 6/ })).toBeVisible();
+
+  brain.notes.unshift(note('d10', { title: 'Day 10', at: day(10) }));
+  await expect
+    .poll(async () => {
+      brain.announce('capture.received');
+      return page.getByRole('link', { name: /Day 10/ }).count();
+    })
+    .toBe(1);
+  for (const n of [9, 8, 7, 6]) {
+    await expect(page.getByRole('link', { name: new RegExp(`Day ${n}`) })).toHaveCount(1);
+  }
+
+  brain.notes = brain.notes.filter((n) => n.id !== 'd9');
+  await expect
+    .poll(async () => {
+      brain.announce('capture.deleted');
+      return page.getByRole('link', { name: /Day 9/ }).count();
+    })
+    .toBe(0);
+  await expect(page.getByRole('link', { name: /Day 6/ })).toHaveCount(1);
+});

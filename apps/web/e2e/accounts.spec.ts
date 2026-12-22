@@ -129,6 +129,18 @@ test('a revoked session hides everything and gives the draft back to the same pe
   await expect(note(page)).toHaveValue('Call the printer about Porto');
 });
 
+test('the same account in another organization gets none of the drafts', async ({ page }) => {
+  await signIn(page, 'lucia');
+  await note(page).fill('Call the printer about Porto');
+  brain.revokeAll();
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(signInScreen(page)).toBeVisible();
+
+  brain.organization = 'org-2';
+  await signIn(page, 'lucia');
+  await expect(note(page)).toHaveValue('');
+});
+
 test('switching people leaves nothing behind', async ({ page }) => {
   await signIn(page, 'lucia');
   await expect(page.getByText('Lucia private plan')).toBeVisible();
@@ -425,6 +437,40 @@ for (const [what, replaced, left] of [
     expect(await clipboard()).toBe(left);
   });
 }
+
+async function copiedCode(page: Page) {
+  await signIn(page, 'ines');
+  await fromMenu(page, 'People');
+  await page
+    .getByRole('listitem', { name: 'Lucia' })
+    .getByRole('button', { name: /setup code/i })
+    .click();
+  await page.getByRole('button', { name: 'Make the code' }).click();
+  await page.getByRole('button', { name: 'Copy code' }).click();
+  await expect(page.getByText('It stays on the clipboard until you press Done.')).toBeVisible();
+}
+
+test('leaving People without pressing Done clears the copied code', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await copiedCode(page);
+  await nav(page).getByRole('link', { name: 'Home' }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('');
+});
+
+test('a clipboard that cannot be checked leaves a warning behind', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await copiedCode(page);
+  await page.evaluate(() => {
+    navigator.clipboard.readText = () => Promise.reject(new Error('not allowed'));
+  });
+  await nav(page).getByRole('link', { name: 'Home' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'clipboard' });
+  await expect(warning).toContainText('may still be on the clipboard');
+  await nav(page).getByRole('link', { name: 'Missions' }).click();
+  await expect(warning).toBeVisible();
+  await warning.getByRole('button', { name: 'Got it' }).click();
+  await expect(warning).toHaveCount(0);
+});
 
 test('at phone width the navigation is one bar with a menu', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });

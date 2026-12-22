@@ -10,7 +10,7 @@ import { writableSpaces } from '../access';
 import { useLatest } from '../hooks';
 import { formatDuration } from '../voice';
 import { groupByDay, noteStage } from '../home';
-import { previewWords } from '../notes';
+import { olderThanPage, previewWords } from '../notes';
 import { Composer } from './VoiceNotes';
 import { TextComposer } from './Notes';
 
@@ -72,17 +72,10 @@ export function AllNotes() {
       .then((first) => {
         if (!current()) return;
         setError(null);
-        // What was already loaded further down stays, with its cursor.
         setList((old) => {
-          if (!old || old.items.length <= first.items.length) return first;
-          const fresh = new Set(first.items.map((n) => n.id));
-          return {
-            ...old,
-            total: first.total,
-            items: [...first.items, ...old.items.slice(first.items.length)].filter(
-              (n, i) => i < first.items.length || !fresh.has(n.id),
-            ),
-          };
+          const older = old && olderThanPage(old.items, first.items, first.next_cursor !== null);
+          if (!old || !older || older.length === 0) return first;
+          return { ...old, total: first.total, items: [...first.items, ...older] };
         });
       })
       .catch((cause: unknown) => {

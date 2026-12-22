@@ -9,8 +9,11 @@ import { writableSpaces } from '../access';
 import { readSuggestions, reasonWords, type SuggestedItem } from '../notes';
 import { useLatest } from '../hooks';
 
-/** How far Home reads for its count: enough to say "20+", and never every page. */
-const HOME_BOUND = { enough: 20, requests: 6 };
+/**
+ * How far one read goes: never every page unasked. Enough for Home to say "20+", and for the
+ * page to be worth looking at before "Load more".
+ */
+const BOUND = { enough: 20, requests: 6 };
 
 interface Read {
   /** The spaces it was read for; an answer for others is not shown. */
@@ -18,17 +21,26 @@ interface Read {
   items: SuggestedItem[];
   more: boolean;
   complete: boolean;
+  /** How many reads' worth it holds. */
+  depth: number;
 }
 
 /** The notes waiting for a yes or a no, in the spaces where this person may give one. */
-export function useSuggestions(enabled: boolean, bound?: typeof HOME_BOUND) {
+export function useSuggestions(enabled: boolean) {
   const { client } = useClient();
   const { me, subscribe } = useSession();
   const key = writableSpaces(me?.spaces ?? [])
     .map((space) => space.id)
     .join(',');
   const latest = useLatest();
-  const [read, setRead] = useState<Read>({ key: '', items: [], more: false, complete: false });
+  const [read, setRead] = useState<Read>({
+    key: '',
+    items: [],
+    more: false,
+    complete: false,
+    depth: 1,
+  });
+  const [depth, setDepth] = useState(1);
   const [error, setError] = useState<unknown>(null);
   /** Pairs decided here, so an answer already on its way cannot bring one back. */
   const gone = useRef(new Set<string>());
@@ -47,11 +59,11 @@ export function useSuggestions(enabled: boolean, bound?: typeof HOME_BOUND) {
   const load = useCallback(() => {
     if (!enabled) return;
     const current = latest();
-    if (!key) return setRead({ key, items: [], more: false, complete: true });
+    if (!key) return setRead({ key, items: [], more: false, complete: true, depth });
     readSuggestions(
       key.split(','),
       (ids, cursor) => client.missionSuggestions(ids, cursor ? { cursor } : {}),
-      bound,
+      { enough: BOUND.enough * depth, requests: BOUND.requests * depth },
       current,
       // Shown as they arrive the first time; later a list is replaced only once it is whole.
       (items) => {
@@ -59,19 +71,19 @@ export function useSuggestions(enabled: boolean, bound?: typeof HOME_BOUND) {
         setRead((old) =>
           old.key === key && old.complete
             ? old
-            : { key, items: undecided(items), more: false, complete: false },
+            : { key, items: undecided(items), more: false, complete: false, depth },
         );
       },
     )
       .then(({ items, more }) => {
         if (!current()) return;
-        setRead({ key, items: undecided(items), more, complete: true });
+        setRead({ key, items: undecided(items), more, complete: true, depth });
         setError(null);
       })
       .catch((cause: unknown) => {
         if (current()) setError(cause);
       });
-  }, [client, key, enabled, latest, bound, undecided]);
+  }, [client, key, enabled, latest, depth, undecided]);
 
   useEffect(load, [load]);
   useEffect(
@@ -97,7 +109,14 @@ export function useSuggestions(enabled: boolean, bound?: typeof HOME_BOUND) {
   );
 
   const mine = read.key === key;
+  const loadMore = () => {
+    setError(null);
+    if (error) load();
+    else setDepth(read.depth + 1);
+  };
   return {
+    loadMore,
+    loadingMore: depth > read.depth && !error,
     items: mine ? read.items : [],
     more: mine && read.more,
     complete: mine && read.complete,
@@ -108,7 +127,9 @@ export function useSuggestions(enabled: boolean, bound?: typeof HOME_BOUND) {
 
 export function Suggestions() {
   const household = useHousehold();
-  const { items, complete, error, decided } = useSuggestions(household === true);
+  const { items, more, complete, error, decided, loadMore, loadingMore } = useSuggestions(
+    household === true,
+  );
   const actions = useLinkActions(decided);
 
   if (household === false) return <Navigate to="/" replace />;
@@ -127,7 +148,11 @@ export function Suggestions() {
       <ErrorNote error={error} />
       {items.length === 0 ? (
         complete ? (
-          <Empty title="Nothing to decide">New suggestions show up on Home.</Empty>
+          more ? (
+            <Empty title="Nothing found yet">There are older notes to look through.</Empty>
+          ) : (
+            <Empty title="Nothing to decide">New suggestions show up on Home.</Empty>
+          )
         ) : error ? null : (
           <Loading />
         )
@@ -187,6 +212,11 @@ export function Suggestions() {
           {complete ? null : <Loading rows={1} />}
         </div>
       )}
+      {complete && more ? (
+        <button type="button" className="btn" disabled={loadingMore} onClick={loadMore}>
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      ) : null}
     </>
   );
 }
@@ -194,10 +224,10 @@ export function Suggestions() {
 /** One quiet line on Home, however many there are. */
 export function SuggestionsRow() {
   const household = useHousehold();
-  const { items, more } = useSuggestions(household === true, HOME_BOUND);
+  const { items, more } = useSuggestions(household === true);
   if (items.length === 0 && !more) return null;
-  const count = `${Math.min(items.length, HOME_BOUND.enough)}${
-    more || items.length > HOME_BOUND.enough ? '+' : ''
+  const count = `${Math.min(items.length, BOUND.enough)}${
+    more || items.length > BOUND.enough ? '+' : ''
   }`;
   return (
     <Link className="suggestrow" to="/suggestions">

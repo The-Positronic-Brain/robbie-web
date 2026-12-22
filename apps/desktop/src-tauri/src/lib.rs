@@ -19,6 +19,7 @@ mod allow;
 mod git;
 mod guard;
 mod index;
+mod realtime;
 mod session;
 mod vault;
 
@@ -53,7 +54,7 @@ pub struct Bridge {
     epoch: AtomicU64,
     device_id: String,
     http: reqwest::Client,
-    realtime: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    realtime: Mutex<realtime::Shared<Reader>>,
 }
 
 impl Bridge {
@@ -318,9 +319,7 @@ struct SignOutOutcome {
 async fn session_sign_out(bridge: State<'_, Bridge>) -> Reply<SignOutOutcome> {
     let stored_removed = session::clear(&bridge.session_file()).is_ok();
     let previous = bridge.replace(None);
-    if let Some(handle) = bridge.realtime.lock().expect("realtime lock").take() {
-        handle.abort();
-    }
+    bridge.realtime.lock().expect("realtime lock").stop();
     let mut outcome = SignOutOutcome {
         stored_removed,
         server_unreachable: false,
@@ -507,63 +506,86 @@ fn realtime_start(
     space_ids: Vec<String>,
     session: u64,
 ) {
-    use futures_util::StreamExt;
-
-    if let Some(previous) = bridge.realtime.lock().expect("realtime lock").take() {
-        previous.abort();
-    }
     let Ok(credentials) = bridge.credentials(session) else {
         return;
     };
-    let Ok(tickets_url) = session::resolve(&credentials.base_url, "/v1/realtime/tickets") else {
+    let scope = realtime::Scope::new(session, space_ids.clone());
+    let Some(attempt) = bridge.realtime.lock().expect("realtime lock").begin(&scope) else {
         return;
     };
     let http = bridge.http.clone();
 
-    let handle = tauri::async_runtime::spawn(async move {
-        // The token authenticates the ticket request and stops there. What reaches the socket
-        // URL — and therefore any proxy log along the way — is a value good for one stream for
-        // a few seconds.
-        let Ok(response) = http
-            .post(tickets_url)
-            .bearer_auth(&credentials.token)
-            .header("x-robbie-organization", &credentials.organization_id)
-            .json(&serde_json::json!({ "space_ids": space_ids }))
-            .send()
-            .await
-        else {
-            return;
-        };
-        if !response.status().is_success() {
-            return;
-        }
-        let Ok(issued) = response.json::<RealtimeTicket>().await else {
-            return;
-        };
-        let Ok(url) = session::realtime_url(&credentials.base_url, &issued.ticket) else {
-            return;
-        };
-
-        let Ok((stream, _)) = tokio_tungstenite::connect_async(url.as_str()).await else {
-            return;
-        };
-        let (_, mut reader) = stream.split();
-        while let Some(Ok(message)) = reader.next().await {
-            if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
-                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                    let _ = app.emit("brain://change", value);
-                }
+    tauri::async_runtime::spawn(async move {
+        let connected = connect_stream(&http, &credentials, &space_ids).await;
+        let bridge = app.state::<Bridge>();
+        let mut shared = bridge.realtime.lock().expect("realtime lock");
+        match connected {
+            Some(reader) if bridge.credentials(session).is_ok() => {
+                let app = app.clone();
+                let handle = tauri::async_runtime::spawn(relay(app, reader));
+                shared.install(attempt, Reader(handle));
             }
+            _ => shared.failed(attempt),
         }
     });
-    *bridge.realtime.lock().expect("realtime lock") = Some(handle);
+}
+
+type ChangeStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect_stream(
+    http: &reqwest::Client,
+    credentials: &StoredSession,
+    space_ids: &[String],
+) -> Option<ChangeStream> {
+    let tickets_url = session::resolve(&credentials.base_url, "/v1/realtime/tickets").ok()?;
+    // The token authenticates the ticket request and stops there. What reaches the socket
+    // URL — and therefore any proxy log along the way — is a value good for one stream for
+    // a few seconds.
+    let response = http
+        .post(tickets_url)
+        .bearer_auth(&credentials.token)
+        .header("x-robbie-organization", &credentials.organization_id)
+        .json(&serde_json::json!({ "space_ids": space_ids }))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let issued = response.json::<RealtimeTicket>().await.ok()?;
+    let url = session::realtime_url(&credentials.base_url, &issued.ticket).ok()?;
+    let (stream, _) = tokio_tungstenite::connect_async(url.as_str()).await.ok()?;
+    Some(stream)
+}
+
+async fn relay(app: tauri::AppHandle, stream: ChangeStream) {
+    use futures_util::StreamExt;
+
+    let (_, mut reader) = stream.split();
+    while let Some(Ok(message)) = reader.next().await {
+        if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                let _ = app.emit("brain://change", value);
+            }
+        }
+    }
+}
+
+struct Reader(tauri::async_runtime::JoinHandle<()>);
+
+impl realtime::Running for Reader {
+    fn finished(&self) -> bool {
+        self.0.inner().is_finished()
+    }
+    fn stop(self) {
+        self.0.abort();
+    }
 }
 
 #[tauri::command]
 fn realtime_stop(bridge: State<'_, Bridge>) {
-    if let Some(handle) = bridge.realtime.lock().expect("realtime lock").take() {
-        handle.abort();
-    }
+    bridge.realtime.lock().expect("realtime lock").stop();
 }
 
 // -- authorised folders ------------------------------------------------------
@@ -1091,7 +1113,7 @@ pub fn run() {
                     // An allowed request must not be forwarded to one that is not.
                     .redirect(reqwest::redirect::Policy::none())
                     .build()?,
-                realtime: Mutex::new(None),
+                realtime: Mutex::default(),
                 config_dir,
             });
             Ok(())
@@ -1137,7 +1159,7 @@ mod tests {
             epoch: AtomicU64::new(0),
             device_id: String::new(),
             http: reqwest::Client::new(),
-            realtime: Mutex::new(None),
+            realtime: Mutex::default(),
         };
         let signed_in = |token: &str| StoredSession {
             base_url: "http://127.0.0.1:8080".into(),

@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isMissingRoute, previewWords, readSuggestions, reasonWords } from './notes.ts';
+import {
+  isMissingRoute,
+  olderThanPage,
+  previewWords,
+  readSuggestions,
+  reasonWords,
+} from './notes.ts';
 
 const item = (id: string, at = '2026-12-01') => ({ evidence_id: id, created_at: at });
 const page = (next_cursor: string | null, ...items: unknown[]) => ({ items, next_cursor }) as never;
@@ -68,4 +74,15 @@ test('only a 404 means an older server, and no preview is not an empty note', ()
   assert.equal(isMissingRoute({ status: 500 }), false);
   assert.equal(previewWords(null, 'stored'), 'Still being processed');
   assert.equal(previewWords(null, 'indexed'), '');
+});
+
+test('reading the newest page again loses no older row, and drops a removed one', () => {
+  const row = (id: string, day: number) => ({ id, captured_at: `2026-12-0${day}T10:00:00Z` });
+  const loaded = [row('d', 4), row('c', 3), row('b', 2), row('a', 1)];
+  // A new note pushes "c" off the page of two.
+  assert.deepEqual(olderThanPage(loaded, [row('e', 5), row('d', 4)], true), loaded.slice(1));
+  // "c" was removed: the page reaches past where it was.
+  assert.deepEqual(olderThanPage(loaded, [row('d', 4), row('b', 2)], true), [row('a', 1)]);
+  assert.equal(olderThanPage(loaded, [row('d', 4)], false), null);
+  assert.equal(olderThanPage(loaded, [row('g', 7), row('f', 6)], true), null);
 });

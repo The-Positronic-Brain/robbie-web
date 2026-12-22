@@ -122,6 +122,8 @@ export class BrainStub {
   rereads: Record<string, unknown>[] = [];
   /** Lines of the one recording that has a transcript. */
   lines: { id: string; content: string }[] = [];
+  /** The organization the next sign-in lands in. */
+  organization = 'org-1';
   private sockets: { send(data: string): void }[] = [];
   private issued = 0;
 
@@ -156,7 +158,7 @@ export class BrainStub {
       token_type: 'Bearer',
       expires_at: '2027-01-01T00:00:00Z',
       user: { id: user.id, display_name: user.display_name, username: user.username },
-      organization_id: 'org-1',
+      organization_id: this.organization,
       organizations: [],
     };
   }
@@ -179,7 +181,7 @@ export class BrainStub {
       device_id: null,
       organizations: [
         {
-          id: 'org-1',
+          id: this.organization,
           name: 'Halcyon',
           slug: 'halcyon',
           kind: 'shared',

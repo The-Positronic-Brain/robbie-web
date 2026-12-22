@@ -4292,3 +4292,22 @@ a.strip__card:hover {
 .reread__notice:empty {
   display: none;
 }
+
+.clipwarning {
+  position: fixed;
+  inset: auto var(--s3) var(--s3) var(--s3);
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  padding: var(--s3);
+  background: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--warning);
+  border-radius: var(--radius);
+}
+.clipwarning .btn {
+  min-height: 44px;
+}

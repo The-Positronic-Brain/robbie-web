@@ -10,6 +10,7 @@ import { Navigate } from 'react-router-dom';
 import type { ManagedPersonList, SetupCode } from '@robbie-brain/contracts';
 import { Copy, ShieldCheck, Users } from 'lucide-react';
 import { useClient, useSession } from '../session';
+import { copy, forgetCopy } from '../clipboard';
 import { createPerson, issueSetupCode, managedPeople, updatePerson } from '../accounts';
 import {
   assignableRoles,
@@ -46,7 +47,6 @@ function Manage({ own, selfId }: { own: OrganizationRole; selfId: string }) {
   const [people, setPeople] = useState<Managed[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
-  const [stillCopied, setStillCopied] = useState(false);
 
   const load = useCallback(() => {
     managedPeople(client)
@@ -77,20 +77,7 @@ function Manage({ own, selfId }: { own: OrganizationRole; selfId: string }) {
         </div>
       </div>
 
-      {issued ? (
-        <CodeCard
-          issued={issued}
-          onDone={(stillCopied) => {
-            setIssued(null);
-            setStillCopied(stillCopied === true);
-          }}
-        />
-      ) : null}
-      {stillCopied && !issued ? (
-        <p className="measure" role="status">
-          The code may still be on the clipboard. Copy something else to replace it.
-        </p>
-      ) : null}
+      {issued ? <CodeCard issued={issued} onDone={() => setIssued(null)} /> : null}
 
       <AddPerson
         own={own}
@@ -228,49 +215,51 @@ function AddPerson({
   );
 }
 
-/** `navigator.clipboard` is missing over plain HTTP on a home network. */
-async function copy(text: string, source: HTMLElement | null): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    if (!source) return false;
-    const range = document.createRange();
-    range.selectNodeContents(source);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    return document.execCommand('copy');
-  }
-}
-
-/**
- * Take the code off the clipboard, only if it is still what is there. False when the clipboard
- * cannot be read, or written: over plain HTTP, or where reading it is not allowed.
- */
-async function forgetCopy(code: string): Promise<boolean> {
-  try {
-    if ((await navigator.clipboard.readText()) === code) {
-      await navigator.clipboard.writeText('');
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function CodeCard({ issued, onDone }: { issued: Issued; onDone: (stillCopied?: boolean) => void }) {
+function CodeCard({ issued, onDone }: { issued: Issued; onDone: () => void }) {
   const card = useRef<HTMLElement>(null);
   const code = useRef<HTMLParagraphElement>(null);
   const [copied, setCopied] = useState('');
-  const onClipboard = useRef(false);
+  /** The code this card put on the clipboard, and the one it is showing. */
+  const held = useRef<string | null>(null);
+  const showing = useRef<string | null>(null);
+  const { expired } = useSession();
+
+  const takeBack = useCallback(async () => {
+    const taken = held.current;
+    held.current = null;
+    if (taken) await forgetCopy(taken);
+  }, []);
 
   useEffect(() => {
+    showing.current = issued.setup_code;
     setCopied('');
-    onClipboard.current = false;
     card.current?.focus();
     card.current?.scrollIntoView({ block: 'nearest' });
-  }, [issued]);
+    // Leaving for another screen, or another code, counts as done with this one.
+    return () => {
+      showing.current = null;
+      void takeBack();
+    };
+  }, [issued, takeBack]);
+
+  useEffect(() => {
+    if (expired) void takeBack();
+  }, [expired, takeBack]);
+
+  // Closing or reloading the page leaves no time to look at the clipboard for certain, so the
+  // browser is asked to stop and warn first.
+  useEffect(() => {
+    const leaving = () => void takeBack();
+    const asking = (event: BeforeUnloadEvent) => {
+      if (held.current) event.preventDefault();
+    };
+    window.addEventListener('pagehide', leaving);
+    window.addEventListener('beforeunload', asking);
+    return () => {
+      window.removeEventListener('pagehide', leaving);
+      window.removeEventListener('beforeunload', asking);
+    };
+  }, [takeBack]);
 
   return (
     <section className="setupcode" ref={card} tabIndex={-1} aria-labelledby="setupcode-title">
@@ -295,7 +284,11 @@ function CodeCard({ issued, onDone }: { issued: Issued; onDone: (stillCopied?: b
           className="btn btn--primary"
           onClick={() =>
             void copy(issued.setup_code, code.current).then((ok) => {
-              onClipboard.current = ok;
+              if (ok) {
+                held.current = issued.setup_code;
+                // Copied after the person had already left.
+                if (showing.current !== issued.setup_code) void takeBack();
+              }
               setCopied(
                 ok
                   ? 'Copied. It stays on the clipboard until you press Done.'
@@ -306,14 +299,7 @@ function CodeCard({ issued, onDone }: { issued: Issued; onDone: (stillCopied?: b
         >
           <Copy size={16} aria-hidden="true" /> Copy code
         </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            if (!onClipboard.current) return onDone();
-            void forgetCopy(issued.setup_code).then((cleared) => onDone(!cleared));
-          }}
-        >
+        <button type="button" className="btn" onClick={() => void takeBack().then(onDone)}>
           Done, hide the code
         </button>
         <span role="status">{copied}</span>

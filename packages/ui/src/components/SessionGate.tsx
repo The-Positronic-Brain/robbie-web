@@ -2,33 +2,44 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '../session';
 import { ErrorNote } from './Bits';
+import { ClipboardWarning } from './ClipboardWarning';
 
 /**
  * Who sees what, decided in one place for every client.
  *
- * The workspace is keyed by the person, so a change of person throws away every list, draft and
+ * The workspace is keyed by server, organization and person, so a change of any throws away every list, draft and
  * cached answer in it. When a session ends underneath somebody the workspace stays mounted but
- * hidden and inert behind the sign-in screen: the same person gets their drafts back, and nobody
+ * hidden and inert behind the sign-in screen: the same account gets their drafts back, and nobody
  * else is shown anything.
  */
 export function SessionGate({ signIn, children }: { signIn: ReactNode; children: ReactNode }) {
-  const { status, me, expired, error, signOut } = useSession();
+  const { status, me, client, expired, error, signOut } = useSession();
   const navigate = useNavigate();
   const last = useRef<string | null>(null);
   const signedOut = status === 'signed-out' && !expired;
+  // The same account id on another server or in another organization is another workspace.
+  const who =
+    me && client ? JSON.stringify([client.baseUrl, client.organizationId, me.user.id]) : null;
 
   // The address of a page is part of what the last person was looking at.
   useEffect(() => {
-    if (me) {
-      if (last.current && last.current !== me.user.id) navigate('/', { replace: true });
-      last.current = me.user.id;
+    if (who) {
+      if (last.current && last.current !== who) navigate('/', { replace: true });
+      last.current = who;
     } else if (signedOut && last.current) {
       last.current = null;
       navigate('/', { replace: true });
     }
-  }, [me, signedOut, navigate]);
+  }, [who, signedOut, navigate]);
 
-  if (signedOut) return <>{signIn}</>;
+  if (signedOut) {
+    return (
+      <>
+        {signIn}
+        <ClipboardWarning />
+      </>
+    );
+  }
   if (status === 'error') {
     return (
       <div className="signin">
@@ -44,10 +55,11 @@ export function SessionGate({ signIn, children }: { signIn: ReactNode; children:
   }
   return (
     <>
-      <div className="session" key={me?.user.id ?? 'none'} hidden={expired} inert={expired}>
+      <div className="session" key={who ?? 'none'} hidden={expired} inert={expired}>
         {children}
       </div>
       {expired ? signIn : null}
+      <ClipboardWarning />
     </>
   );
 }

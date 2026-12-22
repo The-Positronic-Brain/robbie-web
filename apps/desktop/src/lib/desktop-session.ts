@@ -145,7 +145,8 @@ export const desktopSessionAdapter: SessionAdapter = {
     listening += 1;
     // The change stream authenticates through the query string (§17.2), which would mean
     // handing the token to the WebView. So Rust holds the socket and re-emits frames as Tauri
-    // events; delivery stays best-effort either way.
+    // events; delivery stays best-effort either way. Rust keeps one stream per session and
+    // scope, so asking again is free and brings back one that dropped.
     void bridge.realtimeStart([...spaceIds], sessionOf(client));
     const stopping = listen<ChangeNotification & { type?: string }>('brain://change', (event) => {
       if (event.payload.type === 'change') onChange(event.payload);

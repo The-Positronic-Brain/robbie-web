@@ -80,3 +80,30 @@ export function previewWords(preview: string | null, ingestState: string): strin
   if (preview) return preview;
   return ['received', 'stored', 'parsed'].includes(ingestState) ? 'Still being processed' : '';
 }
+
+interface Listed {
+  id: string;
+  captured_at: string;
+}
+
+/**
+ * The rows to show after reading the newest page again, newest first as the server orders them.
+ * What was loaded further down stays. A loaded row that the page should hold and does not was
+ * removed; further down, that is not known until it is read again. Null when the page is all
+ * there is to keep: it is the whole list, or so much is new that rows would be missing between.
+ */
+export function olderThanPage<T extends Listed>(
+  loaded: readonly T[],
+  page: readonly Listed[],
+  moreAfterPage: boolean,
+): T[] | null {
+  const last = page.at(-1);
+  if (!moreAfterPage || !last) return null;
+  const fresh = new Set(page.map((n) => n.id));
+  if (!loaded.some((n) => fresh.has(n.id))) return null;
+  const end = Date.parse(last.captured_at);
+  return loaded.filter((n) => {
+    const at = Date.parse(n.captured_at);
+    return !fresh.has(n.id) && (at < end || (at === end && n.id < last.id));
+  });
+}

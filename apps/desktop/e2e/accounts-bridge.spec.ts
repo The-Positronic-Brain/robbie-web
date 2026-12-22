@@ -104,3 +104,40 @@ test('folders from before accounts are counted and not named', async ({ page }) 
   ).toBeVisible();
   await expect(page.locator('.folder')).toHaveCount(0);
 });
+
+test('the same account on another server gets none of the drafts', async ({ page }) => {
+  // The saved session is refused when the note is sent.
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) =>
+      command === 'brain_request' && args.path === '/v1/captures'
+        ? Promise.resolve({ status: 401, body: JSON.stringify({ title: 'Unauthenticated', status: 401 }) })
+        : invoke(command, args);
+  `);
+  await page.goto('/');
+  const draft = page.getByRole('textbox', { name: /note/i }).first();
+  await draft.fill('Call the printer about Porto');
+  await page.getByRole('button', { name: 'Save note' }).click();
+
+  await page.getByLabel('Server address').fill('127.0.0.1:9999');
+  await page.getByLabel('Username').fill('lucia');
+  await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await expect(draft).toHaveValue('');
+});
+
+test('the change stream stops with the last listener, not before', async ({ page }) => {
+  const stops = async () => (await calls(page)).filter((c) => c.command === 'realtime_stop').length;
+  await page.goto('/');
+  const main = page.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Review' }).click();
+  await expect(page.getByRole('heading', { name: 'Review', level: 1 })).toBeVisible();
+  const before = await stops();
+  // Review listens too; leaving it takes one listener away and others remain.
+  await main.getByRole('link', { name: 'Home' }).click();
+  await page.waitForTimeout(300);
+  expect(await stops()).toBe(before);
+  await signOut(page);
+  await expect.poll(stops).toBe(before + 1);
+});
