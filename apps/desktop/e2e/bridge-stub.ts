@@ -645,8 +645,30 @@ export function stubScript(fixtures: { folders: typeof FOLDERS; changeset: typeo
           connected: true,
           base_url: 'http://127.0.0.1:8080',
           organization_id: 'org-1',
+          session: 1,
         }),
-        session_sign_out: () => ({ connected: false, base_url: null, organization_id: null }),
+        session_sign_out: () => ({
+          stored_removed: true,
+          server_unreachable: false,
+          session_ended: true,
+        }),
+        session_login: (args) =>
+          args.password === 'correct horse battery'
+            ? {
+                status: 200,
+                problem: null,
+                session: {
+                  connected: true,
+                  base_url: args.baseUrl,
+                  organization_id: 'org-1',
+                  session: 2,
+                },
+              }
+            : {
+                status: 401,
+                problem: JSON.stringify({ title: 'Unauthenticated', status: 401 }),
+                session: { connected: false, base_url: null, organization_id: null, session: 1 },
+              },
         bridge_facts: () => ({
           max_capture_bytes: 1000000,
           skipped_directories: ['.git', 'node_modules', 'target', 'dist', 'build', '.venv'],
@@ -728,7 +750,7 @@ export function stubScript(fixtures: { folders: typeof FOLDERS; changeset: typeo
         }),
         realtime_start: () => null,
         realtime_stop: () => null,
-        vault_list: () => folders,
+        vault_list: () => ({ folders, to_authorise_again: 0 }),
         vault_scan: () => changeset,
         vault_git: () => ({
           repository: true,

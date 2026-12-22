@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from './session';
 
 /**
@@ -83,4 +83,16 @@ export function useUnreadCount(): number | null {
   }, [client, subscribe]);
 
   return unread;
+}
+
+/**
+ * Call it before a read; the function it returns says whether that read is still the latest.
+ * A list filtered to one space must not be overwritten by a slower answer for all of them.
+ */
+export function useLatest(): () => () => boolean {
+  const sequence = useRef(0);
+  return useCallback(() => {
+    const mine = (sequence.current += 1);
+    return () => sequence.current === mine;
+  }, []);
 }

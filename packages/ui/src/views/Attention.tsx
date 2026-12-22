@@ -24,7 +24,6 @@ export function Attention() {
   const [notifications, setNotifications] = useState<Notification[] | null>(null);
   const [unread, setUnread] = useState(0);
   const [preferences, setPreferences] = useState<AttentionPreferences | null>(null);
-  const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(() => {
@@ -40,10 +39,6 @@ export function Attention() {
   useEffect(() => {
     load();
     client.attentionPreferences().then(setPreferences).catch(setError);
-    client
-      .devices()
-      .then((response) => setDevices(response.items))
-      .catch(setError);
   }, [client, load]);
 
   // Live, because a notification created while this page is open is exactly the case it exists
@@ -121,17 +116,7 @@ export function Attention() {
 
       {preferences ? <Budget preferences={preferences} onChange={savePreferences} /> : null}
 
-      <Devices
-        devices={devices}
-        onEnroll={() => client.createDeviceEnrollment({ label: 'New device' })}
-        onRevoke={(id) => {
-          client
-            .revokeDevice(id)
-            .then(() => client.devices())
-            .then((response) => setDevices(response.items))
-            .catch(setError);
-        }}
-      />
+      <DevicesPanel />
     </>
   );
 }
@@ -359,17 +344,24 @@ function HourSelect({
  * minting its own replacements. The code is shown once — only its digest is stored — so it is
  * held in component state and never fetched back.
  */
-function Devices({
-  devices,
-  onEnroll,
-  onRevoke,
-}: {
-  devices: Device[] | null;
-  onEnroll: () => Promise<{ code: string; expires_at: string }>;
-  onRevoke: (deviceId: string) => void;
-}) {
+export function DevicesPanel() {
+  const { client } = useClient();
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [code, setCode] = useState<{ code: string; expires_at: string } | null>(null);
   const [pending, setPending] = useState(false);
+
+  const load = useCallback(() => {
+    client
+      .devices()
+      .then((response) => setDevices(response.items))
+      .catch(setError);
+  }, [client]);
+  useEffect(load, [load]);
+
+  const onRevoke = (id: string) => {
+    client.revokeDevice(id).then(load).catch(setError);
+  };
 
   return (
     <Panel
@@ -380,8 +372,10 @@ function Devices({
           disabled={pending}
           onClick={() => {
             setPending(true);
-            onEnroll()
+            client
+              .createDeviceEnrollment({ label: 'New device' })
               .then(setCode)
+              .catch(setError)
               .finally(() => setPending(false));
           }}
         >
@@ -389,6 +383,7 @@ function Devices({
         </button>
       }
     >
+      <ErrorNote error={error} />
       {code ? (
         <div className="stack--tight stack">
           <p className="muted">
@@ -402,7 +397,9 @@ function Devices({
       ) : null}
 
       {devices === null ? (
-        <Loading rows={2} />
+        error ? null : (
+          <Loading rows={2} />
+        )
       ) : devices.length === 0 ? (
         <Empty title="No devices yet">
           A phone pairs by generating a key of its own and sending only the public half. Its private

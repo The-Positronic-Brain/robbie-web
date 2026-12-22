@@ -13,9 +13,12 @@ open http://localhost:8081
 pnpm dev
 ```
 
-Sign in with a token from `pnpm dev:token alice` (run in a checkout of the [core repository](https://github.com/The-Positronic-Brain/robbie), where that script lives) and an organization id. There is no login
-provider yet — §7.5 specifies OIDC Authorization Code + PKCE — and the sign-in screen says so
-rather than looking finished.
+Sign in with a username and password, or choose a password with the setup code an administrator
+gave you (core ADR 0026). The server address is the one the page is served from. Pasting a token
+from `pnpm dev:token alice` remains as a developer option.
+
+Owners and admins of the organization manage accounts under **People**; that gives no access to
+anybody's spaces. **Spaces** holds your private space and the shared ones.
 
 ## The standing rail
 
@@ -42,17 +45,13 @@ claims, use `<Claim>` and it will be consistent for free.
 
 ```bash
 pnpm exec playwright install chromium
-# ROBBIE_TOKEN comes from `pnpm -s dev:token alice`, run in your checkout of the core repository.
-ROBBIE_TOKEN=<token> \
-ROBBIE_ORGANIZATION_ID=<org-uuid> \
-pnpm test:e2e
+# Accounts, people and spaces, against stubbed responses. No Brain Server needed.
+pnpm test:e2e:accounts
+# Smoke tests against a real Brain Server. ROBBIE_TOKEN comes from `pnpm -s dev:token alice`,
+# run in your checkout of the core repository; without it they are skipped.
+ROBBIE_TOKEN=<token> ROBBIE_ORGANIZATION_ID=<org-uuid> pnpm test:e2e
 ```
-
-They run against a real Brain Server rather than mocks — the failures worth catching here are
-contract mismatches, which a mock cannot produce — and skip themselves when no token is set.
 
 ## Not built yet
 
-Organization and team administration (§2.4). It needs invitation and role-change flows that do
-not exist in the API, and a settings screen that could not change anything would be worse than
-its absence.
+Team administration (§2.4).

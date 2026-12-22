@@ -1,6 +1,7 @@
 import { RobbieError, type RobbieClient } from '@robbie-brain/sdk';
 import { sha256Hex, type VoiceTransport } from '@robbie-brain/ui';
 import { bridge } from './bridge';
+import { sessionOf } from './client-session';
 
 /**
  * How recordings travel on the desktop (spec §17.4, §18).
@@ -59,6 +60,9 @@ export const desktopVoiceTransport: VoiceTransport = {
     const bytes = new Uint8Array(await audio.blob.arrayBuffer());
     if (bytes.length === 0) throw new Error('Nothing was recorded.');
 
+    // Taken before anything is awaited: the upload stays with the session that began it.
+    const signedIn = sessionOf(client);
+
     // Opening the session is ordinary JSON, so it goes through the SDK and its bridge fetch
     // unchanged. Only the bytes need the separate path.
     const session = await client.createUpload({
@@ -81,7 +85,12 @@ export const desktopVoiceTransport: VoiceTransport = {
     while (offset < bytes.length) {
       const end = Math.min(offset + step, bytes.length);
       latest = unwrap<typeof session>(
-        await bridge.uploadChunk(session.upload_id, offset, encode(bytes.subarray(offset, end))),
+        await bridge.uploadChunk(
+          session.upload_id,
+          offset,
+          encode(bytes.subarray(offset, end)),
+          signedIn,
+        ),
       );
       offset = end;
       onProgress?.(offset / bytes.length);
@@ -93,8 +102,8 @@ export const desktopVoiceTransport: VoiceTransport = {
     return { evidenceId: latest.evidence_id };
   },
 
-  async source(_client, evidenceId) {
-    const bytes = decode(await bridge.fetchAudio(evidenceId));
+  async source(client, evidenceId) {
+    const bytes = decode(await bridge.fetchAudio(evidenceId, sessionOf(client)));
     return URL.createObjectURL(new Blob([bytes as unknown as BlobPart]));
   },
 

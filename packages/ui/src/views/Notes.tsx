@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Destination, useDestination } from '../components/Spaces';
 import { useClient, useSession } from '../session';
 import { ErrorNote, Panel } from '../components/Bits';
 import { FileText } from 'lucide-react';
@@ -29,11 +30,8 @@ interface FileOutcome {
 }
 
 export function Notes() {
-  const { me } = useSession();
-  const { spaceIds } = useClient();
-  // Only spaces this session can write to: a reader's space would refuse every save.
-  const spaces = (me?.spaces ?? []).filter((space) => space.role !== 'reader');
-  const [spaceId, setSpaceId] = useState<string | undefined>(spaces[0]?.id ?? spaceIds[0]);
+  const destination = useDestination();
+  const { spaceId, spaces } = destination;
 
   return (
     <>
@@ -50,25 +48,9 @@ export function Notes() {
         </div>
       </div>
 
-      {spaces.length > 1 ? (
-        <label className="field" style={{ marginBottom: 'var(--s4)', maxWidth: 360 }}>
-          <span className="field__label">Space</span>
-          <select
-            className="input"
-            value={spaceId}
-            onChange={(event) => setSpaceId(event.target.value)}
-          >
-            {spaces.map((space) => (
-              <option key={space.id} value={space.id}>
-                {space.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-
-      {spaceId ? (
+      {spaces.length > 0 ? (
         <div className="stack">
+          <Destination destination={destination} />
           <Write spaceId={spaceId} />
           <Load spaceId={spaceId} />
         </div>
@@ -93,7 +75,7 @@ function Write({ spaceId }: { spaceId: string }) {
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!text.trim()) return;
+          if (!text.trim() || !spaceId) return;
           setBusy(true);
           setError(null);
           setSaved(null);
@@ -132,7 +114,7 @@ function Write({ spaceId }: { spaceId: string }) {
           required
         />
         <div className="row">
-          <button className="btn btn--primary" disabled={busy || !text.trim()}>
+          <button className="btn btn--primary" disabled={busy || !text.trim() || !spaceId}>
             {busy ? 'Saving…' : 'Save'}
           </button>
           {saved ? <span className="muted">Saved: {saved}.</span> : null}
@@ -148,6 +130,16 @@ function Load({ spaceId }: { spaceId: string }) {
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<FileOutcome[]>([]);
 
+  // A batch does not outlive the session that chose it.
+  const { expired } = useSession();
+  const stop = useRef(false);
+  useEffect(() => {
+    stop.current = expired;
+    return () => {
+      stop.current = true;
+    };
+  }, [expired]);
+
   const load = async (files: File[]) => {
     setBusy(true);
     setOutcomes([]);
@@ -155,6 +147,7 @@ function Load({ spaceId }: { spaceId: string }) {
     // One at a time, in order: a folder of notes is small, and a server that refuses one file
     // says why for that file rather than failing the batch.
     for (const file of files) {
+      if (stop.current) break;
       const name = file.webkitRelativePath || file.name;
       if (!MARKDOWN.test(file.name)) {
         results.push({ name, outcome: 'skipped', detail: 'not Markdown' });
@@ -200,6 +193,7 @@ function Load({ spaceId }: { spaceId: string }) {
           make a second copy. For a whole folder that stays in sync, use the desktop app or{' '}
           <span className="mono">brain import markdown</span>.
         </p>
+        {spaceId ? null : <p className="muted">Choose where to save before choosing files.</p>}
         <label className={`filepick${busy ? ' filepick--busy' : ''}`}>
           <FileText size={22} aria-hidden="true" />
           <span>
@@ -211,7 +205,7 @@ function Load({ spaceId }: { spaceId: string }) {
             type="file"
             accept=".md,.markdown,.mdown,.mkd,text/markdown"
             multiple
-            disabled={busy}
+            disabled={busy || !spaceId}
             aria-label="Markdown files"
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);

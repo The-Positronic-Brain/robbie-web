@@ -3,11 +3,13 @@ import {
   Attention,
   Audit,
   Entities,
-  BrandMark,
   Graph,
-  ErrorNote,
   Home,
+  Account,
   Connecting,
+  People,
+  SessionGate,
+  Spaces,
   Mission,
   Missions,
   NavItem,
@@ -16,6 +18,7 @@ import {
   Review,
   Search,
   SessionProvider,
+  SideNav,
   VoiceNotes,
   useReviewCount,
   useSession,
@@ -33,28 +36,21 @@ export function App() {
 }
 
 function Shell() {
-  const { status, me, error, signOut } = useSession();
+  return (
+    <SessionGate signIn={<SignIn />}>
+      <Workspace />
+    </SessionGate>
+  );
+}
 
-  if (status === 'signed-out') return <SignIn />;
-  if (status === 'error') {
-    return (
-      <div className="signin">
-        <div className="signin__card stack">
-          <h1>Could not sign in</h1>
-          <ErrorNote error={new Error(error ?? 'Unknown error')} />
-          <button className="btn" onClick={signOut}>
-            Try a different token
-          </button>
-        </div>
-      </div>
-    );
-  }
+function Workspace() {
+  const { me } = useSession();
 
   return (
     <div className="shell">
       <Sidebar />
       <main className="main">
-        {status === 'loading' || !me ? (
+        {!me ? (
           <Connecting />
         ) : (
           <Routes>
@@ -70,6 +66,9 @@ function Shell() {
             <Route path="/graph" element={<Graph />} />
             <Route path="/entities" element={<Entities />} />
             <Route path="/audit" element={<Audit />} />
+            <Route path="/spaces" element={<Spaces />} />
+            <Route path="/people" element={<People />} />
+            <Route path="/account" element={<Account />} />
           </Routes>
         )}
       </main>
@@ -78,20 +77,12 @@ function Shell() {
 }
 
 function Sidebar() {
-  const { me, signOut } = useSession();
+  const { me } = useSession();
   const pending = useReviewCount();
   const unread = useUnreadCount();
 
   return (
-    <nav className="sidebar" aria-label="Main">
-      <div className="sidebar__brand">
-        <BrandMark size={32} />
-        <div>
-          <div className="sidebar__wordmark">Robbie</div>
-          <div className="sidebar__tagline">Positronic Brain</div>
-        </div>
-      </div>
-
+    <SideNav footnote={me?.organizations[0]?.name ?? ''}>
       <div className="nav">
         <NavItem to="/" end icon="home" label="Home" />
         <NavItem to="/review" icon="review" label="Review" count={pending} />
@@ -126,14 +117,6 @@ function Sidebar() {
           </ul>
         </div>
       ) : null}
-
-      <div className="sidebar__foot">
-        <span className="sidebar__who">{me?.user.display_name}</span>
-        <span>{me?.organizations[0]?.name ?? ''}</span>
-        <button className="btn btn--small btn--on-navy" onClick={signOut}>
-          Sign out
-        </button>
-      </div>
-    </nav>
+    </SideNav>
   );
 }

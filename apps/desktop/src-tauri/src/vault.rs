@@ -48,6 +48,14 @@ pub struct Grants {
     pub git: bool,
 }
 
+/// Who a grant was made by: an account on one server. A folder somebody authorised is not
+/// authorised for the next person who signs in on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Owner {
+    pub server: String,
+    pub account: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Vault {
     pub id: String,
@@ -60,6 +68,10 @@ pub struct Vault {
     /// up in the wrong place on a tired afternoon.
     #[serde(default)]
     pub space_id: Option<String>,
+    /// Absent in a registry written before accounts. Such a grant permits nothing until
+    /// somebody approves the folder again.
+    #[serde(default)]
+    pub owner: Option<Owner>,
 }
 
 impl Vault {
@@ -111,24 +123,52 @@ impl Registry {
         Ok(())
     }
 
-    pub fn get(&self, id: &str) -> Result<&Vault, GuardError> {
+    /// A folder `owner` authorised. Somebody else's answers exactly like one that does not
+    /// exist, so asking cannot reveal it.
+    pub fn get(&self, id: &str, owner: &Owner) -> Result<&Vault, GuardError> {
         self.vaults
             .get(id)
+            .filter(|vault| vault.owner.as_ref() == Some(owner))
             .ok_or_else(|| GuardError::UnknownVault(id.to_string()))
     }
 
-    /// Authorise `path`, or return the existing entry when it is already authorised.
+    pub fn get_mut(&mut self, id: &str, owner: &Owner) -> Result<&mut Vault, GuardError> {
+        self.vaults
+            .get_mut(id)
+            .filter(|vault| vault.owner.as_ref() == Some(owner))
+            .ok_or_else(|| GuardError::UnknownVault(id.to_string()))
+    }
+
+    pub fn owned<'a>(&'a self, owner: &'a Owner) -> impl Iterator<Item = &'a Vault> {
+        self.vaults
+            .values()
+            .filter(move |vault| vault.owner.as_ref() == Some(owner))
+    }
+
+    /// Grants from before accounts, waiting to be approved again. Only their number is told.
+    pub fn unowned(&self) -> usize {
+        self.vaults.values().filter(|v| v.owner.is_none()).count()
+    }
+
+    /// Authorise `path` for `owner`.
     ///
-    /// Nesting is refused in both directions. Two entries covering the same bytes would give
-    /// one file two sets of grants, and the weaker one would look like it applied while the
-    /// stronger one actually did.
-    pub fn add(&mut self, path: &Path, label: String, grants: Grants) -> Result<Vault, GuardError> {
+    /// Nesting is refused within one person's folders, in both directions: two entries covering
+    /// the same bytes would give one file two sets of grants. Other people's folders are not
+    /// compared, since a refusal would say they exist. Picking a folder that has a grant with no
+    /// owner takes that entry over, with the new grants and no space; the flag says so.
+    pub fn add(
+        &mut self,
+        path: &Path,
+        label: String,
+        grants: Grants,
+        owner: &Owner,
+    ) -> Result<(Vault, bool), GuardError> {
         let root = canonical_root(path)?;
         if !root.is_dir() {
             return Err(GuardError::Io("That is not a folder.".into()));
         }
 
-        for existing in self.vaults.values() {
+        for existing in self.owned(owner) {
             let Ok(other) = existing.root() else { continue };
             if root.starts_with(&other) || other.starts_with(&root) {
                 return Err(GuardError::Io(format!(
@@ -138,16 +178,23 @@ impl Registry {
             }
         }
 
+        let unowned = self
+            .vaults
+            .values()
+            .find(|v| v.owner.is_none() && v.root().is_ok_and(|other| other == root))
+            .map(|v| v.id.clone());
+        let claimed = unowned.is_some();
         let vault = Vault {
-            id: new_id(),
+            id: unowned.unwrap_or_else(new_id),
             label,
             path: root,
             grants,
             added_at: now(),
             space_id: None,
+            owner: Some(owner.clone()),
         };
         self.vaults.insert(vault.id.clone(), vault.clone());
-        Ok(vault)
+        Ok((vault, claimed))
     }
 }
 
@@ -237,7 +284,74 @@ mod tests {
             grants,
             added_at: now(),
             space_id: None,
+            owner: None,
         }
+    }
+
+    fn person(account: &str) -> Owner {
+        Owner {
+            server: "http://brain.example".into(),
+            account: account.into(),
+        }
+    }
+
+    fn read_only() -> Grants {
+        Grants {
+            read: true,
+            ..Grants::default()
+        }
+    }
+
+    #[test]
+    fn a_grant_belongs_to_the_account_and_server_that_made_it() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let ines = person("ines");
+        let mut registry = Registry::default();
+        let (vault, _) = registry
+            .add(folder.path(), "notes".into(), read_only(), &ines)
+            .expect("add");
+
+        let elsewhere = Owner {
+            server: "http://other.example".into(),
+            ..ines.clone()
+        };
+        for stranger in [person("lucia"), elsewhere] {
+            assert!(registry.get(&vault.id, &stranger).is_err());
+            assert!(registry.get_mut(&vault.id, &stranger).is_err());
+            assert_eq!(registry.owned(&stranger).count(), 0);
+            assert_eq!(registry.unowned(), 0);
+        }
+        assert!(registry.get(&vault.id, &ines).is_ok());
+
+        // Somebody else authorising the same folder gets their own entry and is not told.
+        let (theirs, claimed) = registry
+            .add(folder.path(), "notes".into(), read_only(), &person("lucia"))
+            .expect("a second person");
+        assert!(!claimed);
+        assert_ne!(theirs.id, vault.id);
+    }
+
+    #[test]
+    fn a_grant_from_before_accounts_permits_nothing_until_approved_again() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let old = serde_json::json!({ "vaults": { "old": {
+            "id": "old", "label": "notes", "path": folder.path().canonicalize().expect("path"),
+            "grants": { "read": true, "capture": true, "git": true },
+            "added_at": "2026-01-01T00:00:00Z", "space_id": "space-1"
+        }}});
+        let mut registry: Registry = serde_json::from_value(old).expect("old registry");
+        let ines = person("ines");
+        assert_eq!(registry.unowned(), 1);
+        assert_eq!(registry.owned(&ines).count(), 0);
+        assert!(registry.get("old", &ines).is_err());
+
+        let (vault, claimed) = registry
+            .add(folder.path(), "notes".into(), read_only(), &ines)
+            .expect("approve again");
+        assert!(claimed);
+        assert_eq!(registry.unowned(), 0);
+        assert!(!vault.grants.capture && !vault.grants.git);
+        assert_eq!(vault.space_id, None);
     }
 
     #[test]
@@ -286,25 +400,11 @@ mod tests {
 
         let mut registry = Registry::default();
         registry
-            .add(
-                parent.path(),
-                "outer".into(),
-                Grants {
-                    read: true,
-                    ..Grants::default()
-                },
-            )
+            .add(parent.path(), "outer".into(), read_only(), &person("ines"))
             .expect("first add");
 
         assert!(registry
-            .add(
-                &child,
-                "inner".into(),
-                Grants {
-                    read: true,
-                    ..Grants::default()
-                }
-            )
+            .add(&child, "inner".into(), read_only(), &person("ines"))
             .is_err());
     }
 

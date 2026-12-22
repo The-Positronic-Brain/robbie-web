@@ -1,4 +1,6 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import { useLatest } from '../hooks';
+import { SpaceFilter, SpaceTag, useViewScope } from '../components/Spaces';
 import type { SearchResponse } from '@robbie-brain/sdk';
 import { useClient } from '../session';
 import { Empty, ErrorNote, Panel } from '../components/Bits';
@@ -6,11 +8,20 @@ import { FileText, Search as SearchIcon } from 'lucide-react';
 import { Glyph } from '../components/Glyph';
 
 export function Search() {
-  const { client, spaceIds } = useClient();
+  const { client } = useClient();
+  const view = useViewScope();
+  const latest = useLatest();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+
+  // Results belong to the scope they were asked in.
+  useEffect(() => {
+    latest();
+    setResults(null);
+    setBusy(false);
+  }, [view.scope, latest]);
 
   return (
     <>
@@ -35,11 +46,14 @@ export function Search() {
           event.preventDefault();
           setBusy(true);
           setError(null);
+          const current = latest();
           client
             // Scope is explicit on every query (§3.6). There is no "everything" option in
             // this UI because there is none in the API.
-            .search({ query, space_ids: spaceIds, limit: 20 })
-            .then(setResults)
+            .search({ query, space_ids: view.ids, limit: 20 })
+            .then((response) => {
+              if (current()) setResults(response);
+            })
             .catch(setError)
             .finally(() => setBusy(false));
         }}
@@ -58,6 +72,7 @@ export function Search() {
       </form>
 
       <ErrorNote error={error} />
+      <SpaceFilter view={view} />
 
       {results === null ? null : results.hits.length === 0 ? (
         <Empty
@@ -86,6 +101,7 @@ export function Search() {
                   ))}
                   <div className="apparatus">
                     {sourceLabel(hit) ? <span>{sourceLabel(hit)} ·</span> : null}
+                    <SpaceTag spaceId={hit.space_id} />
                     <span>matched by {hit.matched_by.join(' + ')}</span>
                     <span>· {hit.citations.length} passage(s)</span>
                   </div>

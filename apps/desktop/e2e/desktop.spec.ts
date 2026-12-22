@@ -1244,3 +1244,92 @@ test('an open question is answered in place', async ({ page }) => {
   );
   expect(answers).toHaveLength(1);
 });
+
+/** Accounts on the desktop (core ADR 0026): Rust signs in, so the WebView holds no token. */
+const calls = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as { __BRIDGE_CALLS__: { command: string; args: unknown }[] })
+        .__BRIDGE_CALLS__,
+  );
+
+test('a password sign-in is made by the app, to the address typed', async ({ page }) => {
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) =>
+      command === 'session_status'
+        ? Promise.resolve({ connected: false, base_url: null, organization_id: null })
+        : invoke(command, args);
+  `);
+  await page.goto('/');
+  await page.getByLabel('Server address').fill('192.168.1.20:8080');
+  await expect(page.getByText(/this connection is not encrypted/i)).toBeVisible();
+  await page.getByLabel('Username').fill('ines');
+  await page.getByLabel('Password', { exact: true }).fill('not the password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('That username or password is not correct.');
+
+  await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+
+  const login = (await calls(page)).filter((call) => call.command === 'session_login').at(-1);
+  expect(login?.args).toEqual({
+    baseUrl: 'http://192.168.1.20:8080',
+    username: 'ines',
+    password: 'correct horse battery',
+  });
+  // Only the address is remembered, and no request from the interface carries the password.
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('horse');
+  const requests = (await calls(page)).filter((call) => call.command === 'brain_request');
+  expect(JSON.stringify(requests)).not.toContain('horse');
+});
+
+test('a refused session returns to sign-in and forgets the credential', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await page.evaluate(() => {
+    const internals = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__;
+    const invoke = internals.invoke;
+    internals.invoke = (command, args) =>
+      command === 'brain_request'
+        ? Promise.resolve({ status: 401, body: '{"title":"Unauthenticated","status":401}' })
+        : invoke(command, args);
+  });
+  await page.getByRole('link', { name: /audit/i }).click();
+  await expect(page.getByText(/your session ended/i)).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+  expect((await calls(page)).some((call) => call.command === 'session_sign_out')).toBe(true);
+});
+
+test('a removal that answers with nothing is not reported as a failure', async ({ page }) => {
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'brain_request' && args.path.endsWith('/leave')) {
+        window.__LEFT__ = true;
+        return Promise.resolve({ status: 204, body: '' });
+      }
+      if (command === 'brain_request' && args.path.endsWith('/members')) {
+        return Promise.resolve({ status: 200, body: '{"items":[],"next_cursor":null}' });
+      }
+      // The invite form reads who else there is.
+      if (command === 'brain_request' && args.path === '/v1/people') {
+        return Promise.resolve({ status: 200, body: '{"items":[],"next_cursor":null}' });
+      }
+      return invoke(command, args);
+    };
+  `);
+  await page.goto('/#/spaces');
+  await page.getByRole('button', { name: 'Leave Research' }).click();
+  await page.getByRole('button', { name: 'Leave space' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as { __LEFT__?: boolean }).__LEFT__))
+    .toBe(true);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import type { RobbieClient, MeResponse } from '@robbie-brain/sdk';
 import { sdkVoiceTransport, type VoiceTransport } from './voice';
@@ -12,8 +20,10 @@ import { sdkVoiceTransport, type VoiceTransport } from './voice';
  * postures, so the storage and transport decision is a `SessionAdapter` supplied by the host
  * app, and only the state machine around it is shared.
  *
- * Authentication itself is still a development stopgap in both, and both say so on screen:
- * §7.5 specifies Authorization Code + PKCE against an OIDC provider that does not exist yet.
+ * People sign in with a local account (core ADR 0026); pasting a token is left as a developer
+ * option. A session that expires or is revoked keeps the screens mounted but hidden, so that
+ * what was being typed survives when the same person signs back in, and is thrown away when
+ * somebody else does (see `SessionGate`).
  */
 
 export interface SignInInput {
@@ -23,15 +33,44 @@ export interface SignInInput {
   serverUrl?: string;
 }
 
+export interface PasswordInput {
+  username: string;
+  password: string;
+  serverUrl?: string;
+}
+
+export interface SetupInput {
+  code: string;
+  password: string;
+  serverUrl?: string;
+}
+
 export interface ChangeNotification {
   eventType?: string;
 }
 
+/**
+ * Thrown by an adapter when part of signing out failed in a way that would undo it, such as a
+ * saved sign-in that could not be deleted. The message is shown to the person as it is.
+ */
+export class SignOutIncomplete extends Error {}
+
 export interface SessionAdapter {
+  /*
+   * `onExpired` is for the client being built: call it when the server answers that client with
+   * 401. The provider ignores it once that client has been replaced.
+   */
+
   /** A client built from persisted credentials, or null when there are none. */
-  restore(): Promise<RobbieClient | null>;
-  signIn(input: SignInInput): Promise<RobbieClient>;
-  signOut(): Promise<void>;
+  restore(onExpired: () => void): Promise<RobbieClient | null>;
+  /** Developer option: a token minted outside the app. */
+  signIn(input: SignInInput, onExpired: () => void): Promise<RobbieClient>;
+  login(input: PasswordInput, onExpired: () => void): Promise<RobbieClient>;
+  setup(input: SetupInput, onExpired: () => void): Promise<RobbieClient>;
+  /** Forget the credential at once, then end the server session. Rejects if that failed. */
+  signOut(client: RobbieClient | null): Promise<void>;
+  /** Forget a credential the server no longer accepts. */
+  forget(): Promise<void>;
   /**
    * The change stream (§17.2). Optional, and best-effort where present: `GET /v1/changes`
    * with a cursor is authoritative, so a dropped frame costs a refresh, not correctness.
@@ -56,15 +95,27 @@ interface SessionValue {
   /** Spaces the signed-in user can reach in the selected organization. */
   spaceIds: string[];
   status: 'signed-out' | 'loading' | 'ready' | 'error';
+  /** The session ended under the person; `me` is still the one it belonged to. */
+  expired: boolean;
+  /** Something to tell the person on the sign-in screen. */
+  notice: string | null;
   error: string | null;
+  /* The three ways in reject on failure, so the screen keeps what was typed. */
   signIn: (input: SignInInput) => Promise<void>;
+  login: (input: PasswordInput) => Promise<void>;
+  setup: (input: SetupInput) => Promise<void>;
   signOut: () => void;
+  /** Read `/v1/me` again, after spaces or memberships changed. */
+  refreshMe: () => Promise<void>;
   /** Subscribe to changes in the current scope. Returns a no-op when unsupported. */
   subscribe: (onChange: (change: ChangeNotification) => void) => () => void;
   voice: VoiceTransport;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
+
+const ENDED = 'Your session ended. Sign in again.';
+const isUnauthorized = (cause: unknown) => (cause as { status?: number } | null)?.status === 401;
 
 export function SessionProvider({
   adapter,
@@ -77,17 +128,60 @@ export function SessionProvider({
   const [me, setMe] = useState<MeResponse | null>(null);
   const [status, setStatus] = useState<SessionValue['status']>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Identifies the installed client, so a late 401 from an earlier one changes nothing. */
+  const current = useRef<object | null>(null);
+  /** Whether anybody's screens are up, readable from a callback. */
+  const shown = useRef(false);
+
+  const expire = useCallback(
+    (ticket: object) => {
+      if (current.current !== ticket) return;
+      current.current = null;
+      setNotice(ENDED);
+      void adapter.forget().catch((cause: unknown) => {
+        if (cause instanceof SignOutIncomplete) setNotice(cause.message);
+      });
+      if (shown.current) {
+        setExpired(true);
+      } else {
+        setClient(null);
+        setStatus('signed-out');
+      }
+    },
+    [adapter],
+  );
+
+  const show = useCallback((response: MeResponse) => {
+    shown.current = true;
+    setMe(response);
+    setStatus('ready');
+    setError(null);
+  }, []);
 
   // Restore once on mount. Until it settles the app shows the loading state rather than the
   // sign-in screen, so a stored session never flashes a login form on the way to the desk.
   useEffect(() => {
     let cancelled = false;
+    const ticket = {};
     adapter
-      .restore()
-      .then((restored) => {
+      .restore(() => expire(ticket))
+      .then(async (restored) => {
         if (cancelled) return;
+        if (!restored) return setStatus('signed-out');
+        current.current = ticket;
         setClient(restored);
-        if (!restored) setStatus('signed-out');
+        try {
+          const response = await restored.me();
+          if (!cancelled && current.current === ticket) show(response);
+        } catch (cause) {
+          // A 401 has already been dealt with by `expire`.
+          if (cancelled || current.current !== ticket) return;
+          if (isUnauthorized(cause)) return expire(ticket);
+          setError(cause instanceof Error ? cause.message : 'Could not reach the Brain Server.');
+          setStatus('error');
+        }
       })
       .catch(() => {
         if (!cancelled) setStatus('signed-out');
@@ -95,69 +189,115 @@ export function SessionProvider({
     return () => {
       cancelled = true;
     };
-  }, [adapter]);
+  }, [adapter, expire, show]);
 
-  useEffect(() => {
-    if (!client) return;
-    let cancelled = false;
-    setStatus('loading');
-    client
-      .me()
-      .then((response) => {
-        if (cancelled) return;
-        setMe(response);
-        setStatus('ready');
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
-        setError(cause instanceof Error ? cause.message : 'Could not reach the Brain Server.');
-        setStatus('error');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
+  /** Install a new client only once it has said who it is, so the two never disagree. */
+  const open = useCallback(
+    async (make: (onExpired: () => void) => Promise<RobbieClient>) => {
+      const ticket = {};
+      const next = await make(() => expire(ticket));
+      let response: MeResponse;
+      try {
+        response = await next.me();
+      } catch (cause) {
+        if (isUnauthorized(cause)) await adapter.forget().catch(() => undefined);
+        throw cause;
+      }
+      current.current = ticket;
+      setClient(next);
+      setExpired(false);
+      setNotice(null);
+      show(response);
+    },
+    [adapter, expire, show],
+  );
 
   const signIn = useCallback(
-    async (input: SignInInput) => {
-      setStatus('loading');
-      try {
-        setClient(await adapter.signIn(input));
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Could not sign in.');
-        setStatus('error');
-      }
-    },
-    [adapter],
+    (input: SignInInput) => open((onExpired) => adapter.signIn(input, onExpired)),
+    [adapter, open],
+  );
+  const login = useCallback(
+    (input: PasswordInput) => open((onExpired) => adapter.login(input, onExpired)),
+    [adapter, open],
+  );
+  const setup = useCallback(
+    (input: SetupInput) => open((onExpired) => adapter.setup(input, onExpired)),
+    [adapter, open],
   );
 
   const signOut = useCallback(() => {
-    void adapter.signOut().catch(() => {
-      /* nothing to clear */
-    });
+    const leaving = client;
+    current.current = null;
+    shown.current = false;
     setClient(null);
     setMe(null);
     setError(null);
+    setExpired(false);
+    setNotice(null);
     setStatus('signed-out');
-  }, [adapter]);
+    void adapter.signOut(leaving).catch((cause: unknown) => {
+      setNotice(
+        cause instanceof SignOutIncomplete
+          ? cause.message
+          : 'Signed out on this device. The server could not be reached, so the session may ' +
+              'stay open there until it expires.',
+      );
+    });
+  }, [adapter, client]);
+
+  const refreshMe = useCallback(async () => {
+    if (!client) return;
+    const ticket = current.current;
+    const response = await client.me();
+    if (current.current === ticket) setMe(response);
+  }, [client]);
 
   const spaceIds = useMemo(() => me?.spaces.map((space) => space.id) ?? [], [me]);
   const spaceKey = spaceIds.join(',');
 
   const subscribe = useCallback(
     (onChange: (change: ChangeNotification) => void) => {
-      if (!client || !adapter.subscribe || spaceIds.length === 0) return () => {};
+      if (!client || expired || !adapter.subscribe || spaceIds.length === 0) return () => {};
       return adapter.subscribe(client, spaceIds, onChange);
     },
-    [client, adapter, spaceKey],
+    [client, adapter, spaceKey, expired],
   );
 
   const voice = adapter.voice ?? sdkVoiceTransport;
 
   const value: SessionValue = useMemo(
-    () => ({ client, me, spaceIds, status, error, signIn, signOut, subscribe, voice }),
-    [client, me, spaceIds, status, error, signIn, signOut, subscribe, voice],
+    () => ({
+      client,
+      me,
+      spaceIds,
+      status,
+      expired,
+      notice,
+      error,
+      signIn,
+      login,
+      setup,
+      signOut,
+      refreshMe,
+      subscribe,
+      voice,
+    }),
+    [
+      client,
+      me,
+      spaceKey,
+      status,
+      expired,
+      notice,
+      error,
+      signIn,
+      login,
+      setup,
+      signOut,
+      refreshMe,
+      subscribe,
+      voice,
+    ],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

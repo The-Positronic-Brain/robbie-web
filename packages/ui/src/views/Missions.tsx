@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { MissionListItem } from '@robbie-brain/sdk';
 import { Flag, Plus } from 'lucide-react';
-import { useClient, useSession } from '../session';
+import { useClient } from '../session';
+import { useLatest } from '../hooks';
+import {
+  Destination,
+  SpaceFilter,
+  SpaceTag,
+  useDestination,
+  useViewScope,
+} from '../components/Spaces';
 import { Empty, ErrorNote, Loading } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { isOpenMission, missionStateLabel } from '../home';
@@ -11,7 +19,9 @@ import { isOpenMission, missionStateLabel } from '../home';
 const ORDER = ['blocked', 'review', 'active', 'draft', 'done', 'abandoned'];
 
 export function Missions() {
-  const { client, spaceIds } = useClient();
+  const { client } = useClient();
+  const view = useViewScope();
+  const latest = useLatest();
   const [params, setParams] = useSearchParams();
   const [missions, setMissions] = useState<MissionListItem[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -19,17 +29,20 @@ export function Missions() {
   const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true });
 
   const load = () => {
-    if (spaceIds.length === 0) {
+    if (view.ids.length === 0) {
       setMissions([]);
       return;
     }
+    const current = latest();
     client
-      .listMissions(spaceIds)
-      .then((response) => setMissions(response.items))
+      .listMissions(view.ids)
+      .then((response) => {
+        if (current()) setMissions(response.items);
+      })
       .catch(setError);
   };
 
-  useEffect(load, [client, spaceIds.join(',')]);
+  useEffect(load, [client, view.ids.join(',')]);
 
   const sorted = [...(missions ?? [])].sort(
     (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state),
@@ -58,6 +71,7 @@ export function Missions() {
       </div>
 
       <ErrorNote error={error} />
+      <SpaceFilter view={view} />
 
       {creating ? <NewMission onCancel={() => setCreating(false)} /> : null}
 
@@ -137,6 +151,7 @@ function MissionRow({ mission }: { mission: MissionListItem }) {
                   : `${loops} open questions`}
             </span>
             <span>Updated {new Date(mission.updated_at).toLocaleDateString()}</span>
+            <SpaceTag spaceId={mission.space_id} />
           </span>
         </span>
       </Link>
@@ -153,17 +168,16 @@ function MissionRow({ mission }: { mission: MissionListItem }) {
  */
 function NewMission({ onCancel }: { onCancel: () => void }) {
   const { client } = useClient();
-  const { me } = useSession();
   const navigate = useNavigate();
-  const writable = (me?.spaces ?? []).filter((space) => space.role !== 'reader');
-  const [spaceId, setSpaceId] = useState(writable[0]?.id ?? '');
+  const destination = useDestination();
+  const { spaceId } = destination;
   const [title, setTitle] = useState('');
   const [objective, setObjective] = useState('');
   const [definitionOfDone, setDefinitionOfDone] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
-  if (writable.length === 0) {
+  if (destination.spaces.length === 0) {
     return (
       <section className="panel newmission">
         <h2>New mission</h2>
@@ -190,6 +204,7 @@ function NewMission({ onCancel }: { onCancel: () => void }) {
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!spaceId) return;
           setBusy(true);
           setError(null);
           client
@@ -234,27 +249,12 @@ function NewMission({ onCancel }: { onCancel: () => void }) {
             placeholder="Without this, “finished” is an opinion, and the outcome has nothing to be checked against."
           />
         </label>
-        {writable.length > 1 ? (
-          <label className="field">
-            <span className="field__label">Which space keeps it?</span>
-            <select
-              className="select"
-              value={spaceId}
-              onChange={(event) => setSpaceId(event.target.value)}
-            >
-              {writable.map((space) => (
-                <option key={space.id} value={space.id}>
-                  {space.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        <Destination destination={destination} label="Which space keeps it?" />
         <ErrorNote error={error} />
         <div className="row">
           <button
             className="btn btn--primary"
-            disabled={busy || !title.trim() || !objective.trim()}
+            disabled={busy || !spaceId || !title.trim() || !objective.trim()}
           >
             {busy ? 'Creating…' : 'Create mission'}
           </button>

@@ -21,6 +21,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useClient, useSession, useVoiceTransport } from '../session';
+import { Loading } from '../components/Bits';
+import { isAdministrator, organizationRole } from '../access';
+import { Destination, SpaceTag, useDestination } from '../components/Spaces';
+import { useKeptRecording, KeptRecording } from '../components/KeptRecording';
 import { formatDuration, pickMediaType, useRecorder, type RecordedAudio } from '../voice';
 import {
   BrandMark,
@@ -57,7 +61,9 @@ const SPINE_LIMIT = 8;
 
 export function Home() {
   const { client, spaceIds } = useClient();
-  const { subscribe } = useSession();
+  const { subscribe, me } = useSession();
+  const administrator = isAdministrator(organizationRole(me, client));
+  const [notebook, setNotebook] = useState(false);
   const spaceKey = spaceIds.join(',');
 
   const [review, setReview] = useState<Read<{ inDoubt: number; proposals: number }>>({
@@ -159,6 +165,20 @@ export function Home() {
   const headline =
     loading && summary.total === 0 ? 'Checking what needs you…' : homeHeadline(summary);
 
+  // An account that only administers has an empty notebook, and that is not its home.
+  if (administrator && !notebook) {
+    const reads = [review, missions, notes];
+    if (reads.some((read) => read.status === 'loading')) return <Loading rows={4} />;
+    const empty =
+      review.status === 'ok' &&
+      review.value.inDoubt + review.value.proposals === 0 &&
+      missions.status === 'ok' &&
+      missions.value.length === 0 &&
+      notes.status === 'ok' &&
+      notes.value.length === 0;
+    if (empty) return <AdministratorHome onNotebook={() => setNotebook(true)} />;
+  }
+
   return (
     <div className="home">
       <header className="home__head">
@@ -224,6 +244,42 @@ export function Home() {
           <CaptureDock onCaptured={loadNotes} />
         </aside>
       </div>
+    </div>
+  );
+}
+
+function AdministratorHome({ onNotebook }: { onNotebook: () => void }) {
+  const { me } = useSession();
+  return (
+    <div className="home adminhome">
+      <header className="home__head">
+        <BrandMark size={44} />
+        <div>
+          <h1 className="home__headline">Hello, {me?.user.display_name}</h1>
+          <p className="home__sub">
+            This account manages who can use Robbie. You can&rsquo;t see anyone&rsquo;s private
+            space.
+          </p>
+        </div>
+      </header>
+      <section className="panel stack">
+        <h2>Accounts for your household</h2>
+        <p className="muted measure">
+          Add each person, hand them their setup code, and they choose their own password. For notes
+          of your own, it is best to add yourself as a second, ordinary account.
+        </p>
+        <div className="row row--wrap">
+          <Link className="btn btn--primary" to="/people">
+            Manage people
+          </Link>
+          <Link className="btn" to="/spaces">
+            Spaces
+          </Link>
+          <button type="button" className="btn" onClick={onNotebook}>
+            Take notes with this account
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -460,6 +516,7 @@ function MissionStrip({ read, retry }: { read: Read<MissionListItem[]>; retry: (
                       {loops > 0 ? `, ${loops} open` : ''}
                       {doubt > 0 ? `, ${doubt} in doubt` : ''}
                     </span>
+                    <SpaceTag spaceId={mission.space_id} />
                   </span>
                 </Link>
               </li>
@@ -595,6 +652,7 @@ function SpineNote({ note }: { note: AudioEvidence }) {
           </span>
           <span className="spine__meta">
             <span>{formatDuration(note.duration_ms ?? 0)}</span>
+            <SpaceTag spaceId={note.space_id} />
             {stage !== 'ready' ? (
               <span className={`spine__stage spine__stage--${stage}`}>{STAGE_WORDS[stage]}</span>
             ) : null}
@@ -635,14 +693,11 @@ function Unreadable({ what, retry }: { what: string; retry: () => void }) {
 
 /** The capture dock: write a note, or record one where this client can reach a microphone. */
 export function CaptureDock({ onCaptured }: { onCaptured?: () => void }) {
-  const { me, spaceIds } = useSession();
-  const writable = (me?.spaces ?? []).filter((space) => space.role !== 'reader');
-  const [spaceId, setSpaceId] = useState<string | undefined>(writable[0]?.id);
-  useEffect(() => {
-    if (!spaceId || !writable.some((s) => s.id === spaceId)) setSpaceId(writable[0]?.id);
-  }, [writable.map((s) => s.id).join(','), spaceId]);
+  const { spaceIds } = useSession();
+  const destination = useDestination();
+  const { spaceId, spaces } = destination;
 
-  if (spaceIds.length > 0 && writable.length === 0) {
+  if (spaceIds.length > 0 && spaces.length === 0) {
     return (
       <div className="dock">
         <h2 className="dock__title">Capture</h2>
@@ -653,32 +708,20 @@ export function CaptureDock({ onCaptured }: { onCaptured?: () => void }) {
       </div>
     );
   }
-  if (!spaceId) return null;
-  const spaceName = writable.find((s) => s.id === spaceId)?.name ?? 'your space';
+  if (spaces.length === 0) return null;
+  const spaceName = destination.space?.name ?? '';
 
   return (
     <div className="dock">
       <div className="dock__head">
         <h2 className="dock__title">Capture</h2>
-        {writable.length > 1 ? (
-          <label className="dock__space">
-            <span className="visually-hidden">Save into</span>
-            <select
-              className="select select--inline"
-              value={spaceId}
-              onChange={(event) => setSpaceId(event.target.value)}
-            >
-              {writable.map((space) => (
-                <option key={space.id} value={space.id}>
-                  {space.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <span className="dock__space muted">{spaceName}</span>
-        )}
+        <Destination destination={destination} />
       </div>
+      {spaceId ? null : (
+        <p className="muted" role="status">
+          Choose where notes are saved before you write or record one.
+        </p>
+      )}
       <VoiceCapture spaceId={spaceId} spaceName={spaceName} onCaptured={onCaptured} />
       <TextCapture spaceId={spaceId} spaceName={spaceName} onCaptured={onCaptured} />
     </div>
@@ -702,7 +745,7 @@ function TextCapture({
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || !spaceId) return;
     setBusy(true);
     setError(null);
     setSaved(null);
@@ -738,7 +781,7 @@ function TextCapture({
       />
       <div className="dock__actions">
         <span className="dock__hint">Ctrl + Enter saves. Markdown works.</span>
-        <button className="btn btn--primary" disabled={busy || !text.trim()}>
+        <button className="btn btn--primary" disabled={busy || !text.trim() || !spaceId}>
           <FileText size={16} aria-hidden="true" />
           {busy ? 'Saving…' : 'Save note'}
         </button>
@@ -776,20 +819,25 @@ function VoiceCapture({
       pickMediaType() !== null,
   ).current;
 
+  const kept = useKeptRecording(recorder, (audio) => send(audio, { spaceId, spaceName }));
+
   const send = useCallback(
-    (audio: RecordedAudio) => {
+    (audio: RecordedAudio, to: { spaceId: string; spaceName: string }) => {
       setProgress(0);
       setError(null);
       transport
-        .upload(client, audio, { spaceId }, setProgress)
+        .upload(client, audio, { spaceId: to.spaceId }, setProgress)
         .then(() => {
-          setMessage(`Saved to ${spaceName}. The words follow once it is transcribed.`);
+          setMessage(`Saved to ${to.spaceName}. The words follow once it is transcribed.`);
           onCaptured?.();
         })
-        .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+        .catch((cause: unknown) => {
+          kept.keep(audio);
+          setError(cause instanceof Error ? cause.message : String(cause));
+        })
         .finally(() => setProgress(null));
     },
-    [client, transport, spaceId, spaceName, onCaptured],
+    [client, transport, onCaptured, kept.keep],
   );
 
   if (!supported) {
@@ -811,11 +859,11 @@ function VoiceCapture({
         className="orb"
         aria-label={live ? 'Stop and save the recording' : 'Record a voice note'}
         aria-pressed={live}
-        disabled={busy}
+        disabled={busy || (!live && !spaceId)}
         onClick={() => {
           setMessage(null);
           if (!live) return recorder.start();
-          void recorder.stop().then((audio) => audio && send(audio));
+          void recorder.stop().then((audio) => audio && send(audio, { spaceId, spaceName }));
         }}
         style={{ ['--level' as string]: live ? recorder.level.toFixed(3) : '0' }}
       >
@@ -853,6 +901,11 @@ function VoiceCapture({
             {recorder.error ?? error}
           </p>
         ) : null}
+        <KeptRecording
+          kept={kept}
+          destination={spaceName}
+          onSend={(audio) => spaceId && send(audio, { spaceId, spaceName })}
+        />
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { BeliefGraphView, ReviewQueueClaim } from '@robbie-brain/sdk';
 import { RotateCcw } from 'lucide-react';
 import { useClient } from '../session';
+import { SpaceFilter, useViewScope } from '../components/Spaces';
 import { Empty, ErrorNote, Panel } from '../components/Bits';
 import { GraphExplorer } from '../graph/Explorer';
 import { Share2 } from 'lucide-react';
@@ -19,7 +20,9 @@ import { Glyph } from '../components/Glyph';
  * lists its neighbours as text, so the picture is never the only way to read the graph.
  */
 export function Graph() {
-  const { client, spaceIds } = useClient();
+  const { client } = useClient();
+  const view = useViewScope();
+  const spaceIds = view.ids;
   const [graph, setGraph] = useState<BeliefGraphView | null>(null);
   const [queue, setQueue] = useState<ReviewQueueClaim[]>([]);
   const [error, setError] = useState<unknown>(null);
@@ -71,6 +74,8 @@ export function Graph() {
         </div>
       </div>
 
+      <SpaceFilter view={view} />
+
       {error ? (
         <Panel
           title="The graph could not be read"
@@ -99,7 +104,7 @@ export function Graph() {
           it came from.
         </Empty>
       ) : (
-        <GraphExplorer graph={graph} queue={queue} onChanged={reload} />
+        <GraphExplorer key={view.scope} graph={graph} queue={queue} onChanged={reload} />
       )}
     </>
   );

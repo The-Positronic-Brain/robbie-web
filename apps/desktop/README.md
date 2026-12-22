@@ -17,6 +17,10 @@ into a location on disk — rejecting `..`, absolute paths, and symlinks that le
 Widening a folder's grants raises a native confirmation naming the folder and the grant.
 Narrowing them does not: taking authority away is always safe.
 
+A folder belongs to the account and server that authorised it. Somebody else signing in on the
+same computer neither sees it nor can use it. Folders authorised before accounts stay switched
+off until their folder is picked again; the app says how many, not which.
+
 Each folder carries its own grants:
 
 | Grant       | What it allows                                                    |
@@ -58,8 +62,11 @@ permissions, and never handed to the WebView. Requests go out through one Rust c
 attaches the credentials — so `@robbie-brain/sdk` runs unchanged, and nothing that goes wrong inside
 the WebView can walk away with the token.
 
-Sign-in is the same development stopgap as everywhere else: §7.5 specifies OIDC with PKCE, and
-that provider is not wired up. Get a token with `pnpm dev:token alice`, run in a checkout of the [core repository](https://github.com/The-Positronic-Brain/robbie).
+Sign in with the server address, a username and a password, or with a setup code (core ADR
+0026). The app makes that request itself, so the session token never reaches the WebView. The
+requests the WebView may make are listed by method and path in `src-tauri/src/allow.rs`; a new
+call in the interface needs a line there.
+Pasting a token from `pnpm dev:token alice` remains as a developer option.
 
 ## Working on it
 
@@ -96,6 +103,7 @@ Four files decide what this app can do — the rest cannot widen it:
 - `src-tauri/src/lib.rs` — every command the WebView can call
 - `src-tauri/src/guard.rs` — path containment
 - `src-tauri/src/vault.rs` — the folder registry and its grants
+- `src-tauri/src/allow.rs` — what the interface may ask the server for
 - `src-tauri/capabilities/default.json` — the Tauri permission manifest
 
 See [ADR 0016](https://github.com/The-Positronic-Brain/robbie/blob/main/adr/0016-desktop-local-bridge.md).

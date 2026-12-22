@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:accounts": "playwright test -c playwright.accounts.config.ts"
   },
   "dependencies": {
     "@robbie-brain/contracts": "^0.1.5",

@@ -31,6 +31,10 @@ pub struct StoredSession {
     pub base_url: String,
     pub token: String,
     pub organization_id: String,
+    /// The account the server says the token belongs to. Absent in a file written by an earlier
+    /// version until the server has been asked.
+    #[serde(default)]
+    pub user_id: Option<String>,
 }
 
 /// What the WebView is allowed to know about the session. Note the absence of the token.
@@ -39,6 +43,8 @@ pub struct SessionStatus {
     pub connected: bool,
     pub base_url: Option<String>,
     pub organization_id: Option<String>,
+    /// Changes whenever somebody signs in or out. A request names the one it was made under.
+    pub session: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -64,8 +70,15 @@ pub fn save(file: &Path, session: &StoredSession) -> Result<(), GuardError> {
     Ok(())
 }
 
-pub fn clear(file: &Path) {
-    let _ = fs::remove_file(file);
+/// Delete the saved sign-in. A file that stays is one that signs the person back in at the next
+/// start, so failing to delete it is something the person has to be told.
+pub fn clear(file: &Path) -> Result<(), GuardError> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(GuardError::Io(error.to_string()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Join a caller-supplied path onto the signed-in server, refusing anything that changes host.
@@ -115,6 +128,16 @@ pub fn realtime_url(base_url: &str, ticket: &str) -> Result<url::Url, GuardError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_sign_in_that_cannot_be_deleted_is_reported() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(clear(&dir.path().join("absent.json")).is_ok());
+        // A directory where the file should be is something `remove_file` cannot remove.
+        let stuck = dir.path().join("session.json");
+        fs::create_dir(&stuck).expect("mkdir");
+        assert!(clear(&stuck).is_err());
+    }
 
     #[test]
     fn joins_a_plain_path() {

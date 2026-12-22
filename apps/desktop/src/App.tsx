@@ -2,12 +2,14 @@ import { Route, Routes } from 'react-router-dom';
 import {
   Attention,
   Audit,
-  BrandMark,
   Entities,
   Graph,
-  ErrorNote,
   Home,
+  Account,
   Connecting,
+  People,
+  SessionGate,
+  Spaces,
   Mission,
   Missions,
   NavItem,
@@ -16,6 +18,7 @@ import {
   Review,
   Search,
   SessionProvider,
+  SideNav,
   VoiceNotes,
   useReviewCount,
   useSession,
@@ -35,28 +38,21 @@ export function App() {
 }
 
 function Shell() {
-  const { status, me, error, signOut } = useSession();
+  return (
+    <SessionGate signIn={<Connect />}>
+      <Workspace />
+    </SessionGate>
+  );
+}
 
-  if (status === 'signed-out') return <Connect />;
-  if (status === 'error') {
-    return (
-      <div className="signin">
-        <div className="signin__card stack">
-          <h1>Could not connect</h1>
-          <ErrorNote error={new Error(error ?? 'Unknown error')} />
-          <button className="btn" onClick={signOut}>
-            Use a different server or token
-          </button>
-        </div>
-      </div>
-    );
-  }
+function Workspace() {
+  const { me } = useSession();
 
   return (
     <div className="shell">
       <Sidebar />
       <main className="main">
-        {status === 'loading' || !me ? (
+        {!me ? (
           <Connecting />
         ) : (
           <Routes>
@@ -72,6 +68,9 @@ function Shell() {
             <Route path="/graph" element={<Graph />} />
             <Route path="/entities" element={<Entities />} />
             <Route path="/audit" element={<Audit />} />
+            <Route path="/spaces" element={<Spaces />} />
+            <Route path="/people" element={<People />} />
+            <Route path="/account" element={<Account />} />
             <Route path="/bridge" element={<BridgeView />} />
             <Route path="/bridge/:folderId" element={<FolderView />} />
           </Routes>
@@ -90,20 +89,12 @@ function Shell() {
  * the only distinction that changes what an action means.
  */
 function Sidebar() {
-  const { me, signOut } = useSession();
+  const { me } = useSession();
   const pending = useReviewCount();
   const unread = useUnreadCount();
 
   return (
-    <nav className="sidebar" aria-label="Main">
-      <div className="sidebar__brand">
-        <BrandMark size={32} />
-        <div>
-          <div className="sidebar__wordmark">Robbie</div>
-          <div className="sidebar__tagline">Positronic Brain</div>
-        </div>
-      </div>
-
+    <SideNav footnote={me?.organizations[0]?.name ?? ''}>
       <p className="zone">The brain</p>
       <div className="nav">
         <NavItem to="/" end icon="home" label="Home" />
@@ -134,14 +125,6 @@ function Sidebar() {
           </ul>
         </div>
       ) : null}
-
-      <div className="sidebar__foot">
-        <span className="sidebar__who">{me?.user.display_name}</span>
-        <span>{me?.organizations[0]?.name ?? ''}</span>
-        <button className="btn btn--small btn--on-navy" onClick={signOut}>
-          Disconnect
-        </button>
-      </div>
-    </nav>
+    </SideNav>
   );
 }

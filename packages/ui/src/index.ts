@@ -12,8 +12,29 @@
  * unsettled in the other.
  */
 
-export { SessionProvider, useSession, useClient, useVoiceTransport } from './session';
-export type { SessionAdapter, SignInInput, ChangeNotification } from './session';
+export {
+  SessionProvider,
+  SignOutIncomplete,
+  useSession,
+  useClient,
+  useVoiceTransport,
+} from './session';
+export type {
+  SessionAdapter,
+  SignInInput,
+  PasswordInput,
+  SetupInput,
+  ChangeNotification,
+} from './session';
+export { SessionGate } from './components/SessionGate';
+export { AccountMenu } from './components/AccountMenu';
+export { SideNav } from './components/SideNav';
+export { SignIn } from './views/SignIn';
+export { Account } from './views/Account';
+export { People } from './views/People';
+export { Spaces } from './views/SpacesView';
+export { signInWithPassword, signInWithSetupCode, endSession } from './accounts';
+export { writableSpaces, normalizeServerUrl } from './access';
 
 export { useRecorder, sdkVoiceTransport, pickMediaType, sha256Hex, formatDuration } from './voice';
 export type { VoiceTransport, RecordedAudio, UploadIntent, Recorder } from './voice';

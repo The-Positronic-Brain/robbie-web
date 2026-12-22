@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, ErrorNote, Loading, useSession, Glyph, NAV_ICON } from '@robbie-brain/ui';
+import {
+  Empty,
+  ErrorNote,
+  Loading,
+  useSession,
+  Glyph,
+  NAV_ICON,
+  writableSpaces,
+} from '@robbie-brain/ui';
 import { bridge, CANCELLED, type BridgeFacts, type Folder, type Grants } from '../lib/bridge';
 
 /**
@@ -17,11 +25,18 @@ import { bridge, CANCELLED, type BridgeFacts, type Folder, type Grants } from '.
 export function BridgeView() {
   const { me } = useSession();
   const [folders, setFolders] = useState<Folder[] | null>(null);
+  const [pending, setPending] = useState(0);
   const [facts, setFacts] = useState<BridgeFacts | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const refresh = useCallback(() => {
-    bridge.folders().then(setFolders).catch(setError);
+    bridge
+      .folders()
+      .then((list) => {
+        setFolders(list.folders);
+        setPending(list.to_authorise_again);
+      })
+      .catch(setError);
   }, []);
 
   useEffect(() => {
@@ -70,6 +85,17 @@ export function BridgeView() {
 
       {error ? <ErrorNote error={error} /> : null}
 
+      {pending > 0 ? (
+        <p className="panel measure" role="status" style={{ marginBottom: 'var(--s5)' }}>
+          {pending === 1
+            ? 'A folder authorised before accounts is switched off.'
+            : `${pending} folders authorised before accounts are switched off.`}{' '}
+          {pending === 1
+            ? 'If it was yours, authorise it again to use it.'
+            : 'Authorise again the ones that were yours to use them.'}
+        </p>
+      ) : null}
+
       {folders === null ? (
         <Loading rows={3} />
       ) : folders.length === 0 ? (
@@ -83,7 +109,7 @@ export function BridgeView() {
             <FolderCard
               key={folder.id}
               folder={folder}
-              spaces={me?.spaces ?? []}
+              spaces={writableSpaces(me?.spaces ?? [])}
               onChange={refresh}
               onError={setError}
             />
@@ -161,7 +187,7 @@ function FolderCard({
           <span className="field__label">Captures land in</span>
           <select
             className="select"
-            value={folder.space_id ?? ''}
+            value={spaces.some((s) => s.id === folder.space_id) ? folder.space_id! : ''}
             onChange={(event) => {
               void bridge
                 .setSpace(folder.id, event.target.value || null)

@@ -26,9 +26,10 @@ const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 
 async function signIn(page: Page) {
   await page.goto('/');
+  await page.getByText('Developer option: paste a token').click();
   await page.getByLabel(/access token/i).fill(TOKEN);
   await page.getByLabel(/organization/i).fill(ORGANIZATION);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: 'Use this token' }).click();
   await expect(page.getByRole('heading', { name: 'Missions' })).toBeVisible();
 }
 
@@ -41,6 +42,7 @@ test('the sign-in screen says how to get a token', async ({ page }) => {
   // The auth story is a development stopgap; the screen must be honest about that rather
   // than looking like a finished login.
   await page.goto('/');
+  await page.getByText('Developer option: paste a token').click();
   await expect(page.getByText('pnpm dev:token alice')).toBeVisible();
 });
 

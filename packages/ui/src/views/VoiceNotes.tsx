@@ -6,6 +6,16 @@ import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
 import { formatDuration, useRecorder, type RecordedAudio } from '../voice';
 import { FileX, Mic, Square } from 'lucide-react';
 import { Glyph } from '../components/Glyph';
+import {
+  Destination,
+  SpaceFilter,
+  SpaceTag,
+  useDestination,
+  useViewScope,
+} from '../components/Spaces';
+import { useKeptRecording, KeptRecording } from '../components/KeptRecording';
+import { useLatest } from '../hooks';
+import { writableSpaces } from '../access';
 import { noteStage } from '../home';
 
 /**
@@ -47,12 +57,15 @@ const CLAIM_TYPES = [
 
 interface MissionOption {
   id: string;
+  spaceId: string;
   title: string;
 }
 
 export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
   const { client, spaceIds } = useClient();
-  const { me, subscribe } = useSession();
+  const { subscribe } = useSession();
+  const view = useViewScope();
+  const latest = useLatest();
   const [notes, setNotes] = useState<AudioEvidence[] | null>(null);
   const [missions, setMissions] = useState<MissionOption[]>([]);
   const [error, setError] = useState<unknown>(null);
@@ -61,12 +74,15 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
   const [openId, setOpenId] = useState<string | null>(params.get('open'));
 
   const refresh = useCallback(() => {
-    if (spaceIds.length === 0) return;
+    if (view.ids.length === 0) return;
+    const current = latest();
     client
-      .listVoiceNotes(spaceIds, missionId)
-      .then((response) => setNotes(response.items))
+      .listVoiceNotes(view.ids, missionId)
+      .then((response) => {
+        if (current()) setNotes(response.items);
+      })
       .catch(setError);
-  }, [client, spaceIds.join(','), missionId]);
+  }, [client, view.ids.join(','), missionId, latest]);
 
   useEffect(refresh, [refresh]);
 
@@ -83,7 +99,11 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
     client
       .listMissions(spaceIds, ['draft', 'active', 'blocked', 'review'])
       .then((response) => {
-        if (!cancelled) setMissions(response.items.map((m) => ({ id: m.id, title: m.title })));
+        if (!cancelled) {
+          setMissions(
+            response.items.map((m) => ({ id: m.id, spaceId: m.space_id, title: m.title })),
+          );
+        }
       })
       // A failure here costs the citation control, not the screen. The transcript is still
       // readable and correctable without it.
@@ -121,8 +141,6 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
     document.getElementById(`note-${wanted}`)?.scrollIntoView({ block: 'start' });
   }, [wanted, listed]);
 
-  const spaceId =
-    me?.spaces.find((space) => space.role !== 'reader')?.id ?? me?.spaces[0]?.id ?? spaceIds[0];
   const days = useMemo(() => groupByDay(notes ?? []), [notes]);
 
   return (
@@ -140,9 +158,8 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
         </div>
       </div>
 
-      {spaceId ? (
-        <Composer spaceId={spaceId} {...(missionId ? { missionId } : {})} onCaptured={refresh} />
-      ) : null}
+      <Composer {...(missionId ? { missionId } : {})} onCaptured={refresh} />
+      <SpaceFilter view={view} />
 
       <ErrorNote error={error} />
 
@@ -185,15 +202,7 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
   );
 }
 
-function Composer({
-  spaceId,
-  missionId,
-  onCaptured,
-}: {
-  spaceId: string;
-  missionId?: string;
-  onCaptured: () => void;
-}) {
+function Composer({ missionId, onCaptured }: { missionId?: string; onCaptured: () => void }) {
   const { client } = useClient();
   const transport = useVoiceTransport();
   const recorder = useRecorder();
@@ -201,6 +210,9 @@ function Composer({
   const [diarize, setDiarize] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const destination = useDestination();
+  const { spaceId } = destination;
+  const kept = useKeptRecording(recorder, (audio) => send(audio));
 
   const send = useCallback(
     (audio: RecordedAudio) => {
@@ -222,10 +234,13 @@ function Composer({
           setTitle('');
           onCaptured();
         })
-        .catch(setError)
+        .catch((cause: unknown) => {
+          kept.keep(audio);
+          setError(cause);
+        })
         .finally(() => setProgress(null));
     },
-    [client, transport, spaceId, title, missionId, diarize, onCaptured],
+    [client, transport, spaceId, title, missionId, diarize, onCaptured, kept.keep],
   );
 
   const recording = recorder.state === 'recording';
@@ -241,15 +256,18 @@ function Composer({
     });
   }, [recording, recorder, send]);
 
+  if (destination.spaces.length === 0) return null;
+
   return (
     <section className="recorder">
+      <Destination destination={destination} disabled={busy} />
       <div className="recorder__main">
         <button
           type="button"
           className={`orb orb--compact${recording ? ' orb--live' : ''}`}
           aria-label={recording ? 'Stop recording' : 'Start recording'}
           aria-pressed={recording}
-          disabled={busy || recorder.state === 'requesting'}
+          disabled={busy || recorder.state === 'requesting' || (!recording && !spaceId)}
           onClick={toggle}
           style={{ ['--level' as string]: recording ? recorder.level.toFixed(3) : '0' }}
         >
@@ -314,6 +332,11 @@ function Composer({
       ) : null}
       {recorder.error ? <p className="error">{recorder.error}</p> : null}
       <ErrorNote error={error} />
+      <KeptRecording
+        kept={kept}
+        destination={destination.space?.name ?? ''}
+        onSend={(audio) => spaceId && send(audio)}
+      />
     </section>
   );
 }
@@ -414,6 +437,7 @@ function Note({
           size={32}
         />
         <span className="note__title">{note.title ?? 'Untitled note'}</span>
+        <SpaceTag spaceId={note.space_id} />
         <span className="mono muted">{formatDuration(note.duration_ms)}</span>
         <span className="muted note__when">{timeOfDay(note.occurred_at ?? note.created_at)}</span>
         <span
@@ -529,6 +553,8 @@ function Transcript({
   onSaved: () => void;
 }) {
   const { client } = useClient();
+  const { me } = useSession();
+  const canWrite = writableSpaces(me?.spaces ?? []).some((space) => space.id === spaceId);
   const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState(false);
@@ -597,11 +623,11 @@ function Transcript({
                 recording — is the one that stops people from fixing anything. */}
             The recording does not change. What the model heard is kept.
           </span>
-        ) : (
+        ) : canWrite ? (
           <button type="button" className="btn btn--small" onClick={startEditing}>
             Correct the words
           </button>
-        )}
+        ) : null}
       </div>
 
       <ol className={`transcript ${editing ? 'transcript--editing' : ''}`}>
@@ -648,20 +674,22 @@ function Transcript({
                     </span>
                   ) : null}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn--small transcript__cite"
-                  onMouseDown={() => setSeed(selectionWithin(line.content))}
-                  onClick={() => {
-                    // Keyboard activation never had a selection to lose, so the whole line is
-                    // the honest starting point there.
-                    setCiting(citing === line.id ? null : line.id);
-                  }}
-                  aria-expanded={citing === line.id}
-                  title="Turn this line into a claim in a mission"
-                >
-                  Cite
-                </button>
+                {canWrite ? (
+                  <button
+                    type="button"
+                    className="btn btn--small transcript__cite"
+                    onMouseDown={() => setSeed(selectionWithin(line.content))}
+                    onClick={() => {
+                      // Keyboard activation never had a selection to lose, so the whole line is
+                      // the honest starting point there.
+                      setCiting(citing === line.id ? null : line.id);
+                    }}
+                    aria-expanded={citing === line.id}
+                    title="Turn this line into a claim in a mission"
+                  >
+                    Cite
+                  </button>
+                ) : null}
               </>
             )}
 
@@ -671,7 +699,7 @@ function Transcript({
                 evidenceId={evidenceId}
                 line={line}
                 seed={seed || line.content}
-                missions={missions}
+                missions={missions.filter((mission) => mission.spaceId === spaceId)}
                 onDone={() => setCiting(null)}
               />
             ) : null}
@@ -829,6 +857,10 @@ function CiteForm({
 
   return (
     <div className="cite">
+      {/* A claim is kept with the note it cites, so there is nothing to choose. */}
+      <p className="muted">
+        Saved where the note is: <SpaceTag spaceId={spaceId} />
+      </p>
       <label className="field">
         <span className="field__label">Claim</span>
         <textarea

@@ -83,8 +83,11 @@ export function useRecorder(): Recorder {
   const audioContext = useRef<AudioContext | null>(null);
   const frame = useRef<number | null>(null);
   const startedAt = useRef(0);
+  /** Which request for the microphone is still wanted. A late grant for another is closed. */
+  const wanted = useRef(0);
 
   const teardown = useCallback(() => {
+    wanted.current += 1;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
     // Stopping the tracks is what turns the browser's recording indicator off. Leaving them
@@ -111,6 +114,7 @@ export function useRecorder(): Recorder {
     setState('requesting');
     setElapsed(0);
     chunks.current = [];
+    const request = ++wanted.current;
 
     navigator.mediaDevices
       .getUserMedia({
@@ -119,6 +123,10 @@ export function useRecorder(): Recorder {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
       .then((granted) => {
+        if (request !== wanted.current) {
+          granted.getTracks().forEach((track) => track.stop());
+          return;
+        }
         stream.current = granted;
 
         const context = new AudioContext();
@@ -155,6 +163,7 @@ export function useRecorder(): Recorder {
         frame.current = requestAnimationFrame(tick);
       })
       .catch((cause: unknown) => {
+        if (request !== wanted.current) return;
         setState('idle');
         setError(
           cause instanceof DOMException && cause.name === 'NotAllowedError'

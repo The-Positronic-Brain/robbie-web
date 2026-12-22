@@ -1,7 +1,8 @@
 import { listen } from '@tauri-apps/api/event';
-import { RobbieClient } from '@robbie-brain/sdk';
-import type { ChangeNotification, SessionAdapter, SignInInput } from '@robbie-brain/ui';
-import { bridge } from './bridge';
+import { RobbieClient, RobbieError } from '@robbie-brain/sdk';
+import { SignOutIncomplete, type ChangeNotification, type SessionAdapter } from '@robbie-brain/ui';
+import { bridge, type SessionStatus, type SignInOutcome } from './bridge';
+import { bindSession, sessionOf } from './client-session';
 import { desktopVoiceTransport } from './desktop-voice';
 
 /**
@@ -23,67 +24,125 @@ function pathOf(url: string): string {
   return `${parsed.pathname}${parsed.search}`;
 }
 
-const bridgeFetch: typeof fetch = async (input, init) => {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  const body = typeof init?.body === 'string' ? init.body : null;
+const bridgeFetch =
+  (session: number, onExpired: () => void): typeof fetch =>
+  async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const body = typeof init?.body === 'string' ? init.body : null;
 
-  const response = await bridge
-    .request(init?.method ?? 'GET', pathOf(url), body)
-    .catch((cause: unknown) => {
-      // An IPC refusal is a real failure, not an HTTP status. Shaping it as one keeps the
-      // SDK's error path — Problem Details in, RobbieError out — working unchanged.
-      throw new Error(typeof cause === 'string' ? cause : 'The bridge refused that request.');
+    const response = await bridge
+      .request(init?.method ?? 'GET', pathOf(url), body, session)
+      .catch((cause: unknown) => {
+        // An IPC refusal is a real failure, not an HTTP status. Shaping it as one keeps the
+        // SDK's error path — Problem Details in, RobbieError out — working unchanged.
+        throw new Error(typeof cause === 'string' ? cause : 'The bridge refused that request.');
+      });
+
+    if (response.status === 401) onExpired();
+    // A Response with status 204 may not have a body, not even an empty one.
+    return new Response(response.status === 204 ? null : response.body, {
+      status: response.status,
+      headers: { 'content-type': 'application/json' },
     });
+  };
 
-  return new Response(response.body, {
-    status: response.status,
-    headers: { 'content-type': 'application/json' },
-  });
-};
+/** A client for the session Rust just reported, or null when it reports none. */
+function clientFor(status: SessionStatus, onExpired: () => void): RobbieClient | null {
+  const { connected, base_url: baseUrl, organization_id: organizationId, session } = status;
+  if (!connected || !baseUrl || !organizationId) return null;
+  return bindSession(
+    new RobbieClient({
+      // Only the origin is used, to turn paths into absolute URLs. The request itself is made
+      // by the Rust side against the server it holds credentials for.
+      baseUrl,
+      organizationId,
+      fetchImpl: bridgeFetch(session, onExpired),
+    }),
+    session,
+  );
+}
 
-function clientFor(baseUrl: string, organizationId: string): RobbieClient {
-  return new RobbieClient({
-    // Only the origin is used, to turn paths into absolute URLs. The request itself is made
-    // by the Rust side against the server it holds credentials for.
-    baseUrl,
-    organizationId,
-    fetchImpl: bridgeFetch,
-  });
+async function signOut(): Promise<void> {
+  const outcome = await bridge.signOut();
+  if (!outcome.stored_removed) {
+    throw new SignOutIncomplete(
+      'Sign-out is not complete: the saved sign-in on this computer could not be deleted. ' +
+        (outcome.session_ended
+          ? 'The server has ended the session.'
+          : 'Restarting the app may sign you back in.') +
+        ' Check that the app can write to its data folder, then sign in and sign out again.',
+    );
+  }
+  if (outcome.server_unreachable) throw new Error('The server could not be told.');
+}
+
+/** Turns what Rust reports about a password or setup-code sign-in into a client or an error. */
+function opened(outcome: SignInOutcome, onExpired: () => void): RobbieClient {
+  const client = outcome.problem === null ? clientFor(outcome.session, onExpired) : null;
+  if (!client) {
+    let problem: { title?: string; retry_after_seconds?: number } = {};
+    try {
+      problem = JSON.parse(outcome.problem ?? '{}') as typeof problem;
+    } catch {
+      /* not Problem Details: the status says enough */
+    }
+    throw new RobbieError({
+      type: 'about:blank',
+      title: 'Sign-in failed',
+      ...problem,
+      status: outcome.status,
+    });
+  }
+  return client;
+}
+
+function serverOf(input: { serverUrl?: string }): string {
+  const serverUrl = (input.serverUrl ?? '').trim().replace(/\/+$/, '');
+  if (!serverUrl) throw new Error('Enter the address of your Brain Server.');
+  return serverUrl;
 }
 
 export const desktopSessionAdapter: SessionAdapter = {
   // Recordings do not go through the SDK here: the credential is in Rust, so the bytes are too.
   voice: desktopVoiceTransport,
 
-  async restore() {
-    const status = await bridge.sessionStatus();
-    return status.connected && status.base_url && status.organization_id
-      ? clientFor(status.base_url, status.organization_id)
-      : null;
+  async restore(onExpired) {
+    return clientFor(await bridge.sessionStatus(), onExpired);
   },
 
-  async signIn(input: SignInInput) {
-    const serverUrl = (input.serverUrl ?? '').trim().replace(/\/+$/, '');
-    if (!serverUrl) throw new Error('Enter the address of your Brain Server.');
-
+  async signIn(input, onExpired) {
     // Rust verifies the credentials against GET /v1/me before storing them, so a failure here
     // is a real rejection rather than a token written to disk that will fail later.
-    const status = await bridge.signIn(serverUrl, input.token, input.organizationId);
-    if (!status.connected || !status.base_url || !status.organization_id) {
-      throw new Error('The Brain Server did not accept that token.');
-    }
-    return clientFor(status.base_url, status.organization_id);
+    const status = await bridge.signIn(serverOf(input), input.token, input.organizationId);
+    const client = clientFor(status, onExpired);
+    if (!client) throw new Error('The Brain Server did not accept that token.');
+    return client;
   },
 
-  async signOut() {
-    await bridge.signOut();
+  // Rust signs in itself and keeps the token: the WebView never sees it.
+  async login(input, onExpired) {
+    return opened(await bridge.login(serverOf(input), input.username, input.password), onExpired);
   },
 
-  subscribe(_client, spaceIds, onChange) {
+  async setup(input, onExpired) {
+    return opened(await bridge.setup(serverOf(input), input.code, input.password), onExpired);
+  },
+
+  signOut,
+
+  // The server has already refused the token; only the local copy is left to remove. The one
+  // failure worth telling is a copy that stays.
+  async forget() {
+    await signOut().catch((cause: unknown) => {
+      if (cause instanceof SignOutIncomplete) throw cause;
+    });
+  },
+
+  subscribe(client, spaceIds, onChange) {
     // The change stream authenticates through the query string (§17.2), which would mean
     // handing the token to the WebView. So Rust holds the socket and re-emits frames as Tauri
     // events; delivery stays best-effort either way.
-    void bridge.realtimeStart([...spaceIds]);
+    void bridge.realtimeStart([...spaceIds], sessionOf(client));
     const stopping = listen<ChangeNotification & { type?: string }>('brain://change', (event) => {
       if (event.payload.type === 'change') onChange(event.payload);
     });

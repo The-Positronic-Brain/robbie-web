@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import type { MissionListItem, MissionSnapshot } from '@robbie-brain/sdk';
 import { Flag, MessageCircleQuestionMark } from 'lucide-react';
 import { useClient, useSession } from '../session';
+import { useLatest } from '../hooks';
+import { SpaceFilter, SpaceTag, useViewScope } from '../components/Spaces';
 import { Empty, ErrorNote, Loading } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { isOpenMission, missionStateLabel } from '../home';
@@ -24,18 +26,21 @@ interface Group {
 
 export function Questions() {
   const { client, spaceIds } = useClient();
+  const view = useViewScope();
+  const latest = useLatest();
   const { subscribe } = useSession();
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(() => {
-    if (spaceIds.length === 0) {
+    const current = latest();
+    if (view.ids.length === 0) {
       setGroups([]);
       return;
     }
     setError(null);
     client
-      .listMissions(spaceIds)
+      .listMissions(view.ids)
       .then(async ({ items }) => {
         const asking = items.filter((m) => isOpenMission(m.state) && Number(m.open_loop_count) > 0);
         const loaded = await Promise.all(
@@ -46,10 +51,10 @@ export function Questions() {
               .catch((): Group => ({ mission, loops: null })),
           ),
         );
-        setGroups(loaded);
+        if (current()) setGroups(loaded);
       })
       .catch(setError);
-  }, [client, spaceIds.join(',')]);
+  }, [client, spaceIds.join(','), view.ids.join(','), latest]);
 
   useEffect(load, [load]);
   useEffect(
@@ -79,6 +84,7 @@ export function Questions() {
       </div>
 
       <ErrorNote error={error} />
+      <SpaceFilter view={view} />
 
       {groups === null && !error ? (
         <Loading rows={4} />
@@ -114,6 +120,7 @@ export function Questions() {
                   <Link to={`/missions/${mission.id}`}>{mission.title}</Link>
                 </h2>
                 <span className="chip chip--quiet">{missionStateLabel(mission.state)}</span>
+                <SpaceTag spaceId={mission.space_id} />
               </header>
               {loops === null ? (
                 <p className="error">

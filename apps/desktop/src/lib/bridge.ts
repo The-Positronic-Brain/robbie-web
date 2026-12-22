@@ -73,6 +73,29 @@ export interface SessionStatus {
   connected: boolean;
   base_url: string | null;
   organization_id: string | null;
+  /** Changes with every sign-in and sign-out. Requests name the one they were made under. */
+  session: number;
+}
+
+export interface SignOutOutcome {
+  /** False when the saved sign-in is still on this computer. */
+  stored_removed: boolean;
+  server_unreachable: boolean;
+  /** The server confirmed the token no longer works. */
+  session_ended: boolean;
+}
+
+export interface FolderList {
+  folders: Folder[];
+  /** Grants from before accounts: how many, and nothing about them. */
+  to_authorise_again: number;
+}
+
+export interface SignInOutcome {
+  status: number;
+  /** The server's Problem Details when it refused, null when signed in. Never the token. */
+  problem: string | null;
+  session: SessionStatus;
 }
 
 export interface BrainResponse {
@@ -94,22 +117,28 @@ export const bridge = {
 
   sessionStatus: () => invoke<SessionStatus>('session_status'),
   /** The WebView's only route to the network; Rust attaches the credentials. */
-  request: (method: string, path: string, body: string | null) =>
-    invoke<BrainResponse>('brain_request', { method, path, body }),
+  request: (method: string, path: string, body: string | null, session: number) =>
+    invoke<BrainResponse>('brain_request', { method, path, body, session }),
   signIn: (baseUrl: string, token: string, organizationId: string) =>
     invoke<SessionStatus>('session_sign_in', { baseUrl, token, organizationId }),
-  signOut: () => invoke<SessionStatus>('session_sign_out'),
+  signOut: () => invoke<SignOutOutcome>('session_sign_out'),
+  login: (baseUrl: string, username: string, password: string) =>
+    invoke<SignInOutcome>('session_login', { baseUrl, username, password }),
+  setup: (baseUrl: string, code: string, password: string) =>
+    invoke<SignInOutcome>('session_setup', { baseUrl, code, password }),
 
   /** One upload chunk, base64 across IPC because Tauri's channel carries JSON (§17.2). */
-  uploadChunk: (uploadId: string, offset: number, chunkBase64: string) =>
-    invoke<BrainResponse>('brain_upload_chunk', { uploadId, offset, chunkBase64 }),
+  uploadChunk: (uploadId: string, offset: number, chunkBase64: string, session: number) =>
+    invoke<BrainResponse>('brain_upload_chunk', { uploadId, offset, chunkBase64, session }),
   /** A recording's bytes, base64. An `<audio src>` cannot carry the credential Rust holds. */
-  fetchAudio: (evidenceId: string) => invoke<string>('brain_fetch_audio', { evidenceId }),
+  fetchAudio: (evidenceId: string, session: number) =>
+    invoke<string>('brain_fetch_audio', { evidenceId, session }),
 
-  realtimeStart: (spaceIds: string[]) => invoke<void>('realtime_start', { spaceIds }),
+  realtimeStart: (spaceIds: string[], session: number) =>
+    invoke<void>('realtime_start', { spaceIds, session }),
   realtimeStop: () => invoke<void>('realtime_stop'),
 
-  folders: () => invoke<Folder[]>('vault_list'),
+  folders: () => invoke<FolderList>('vault_list'),
   /**
    * Opens the native folder picker — in the Rust process, not here. Nothing about which folder
    * gets authorised is decided on this side of the boundary, and there is no argument through

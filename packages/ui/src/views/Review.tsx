@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReviewQueueClaim } from '@robbie-brain/sdk';
 import { useClient } from '../session';
+import { useLatest } from '../hooks';
+import { SpaceFilter, useViewScope } from '../components/Spaces';
 import { Claim } from '../components/Claim';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
 import { Check, Quote, TriangleAlert } from 'lucide-react';
@@ -20,20 +22,25 @@ import { Glyph } from '../components/Glyph';
  * is listed first.
  */
 export function Review() {
-  const { client, spaceIds } = useClient();
+  const { client } = useClient();
+  const view = useViewScope();
+  const latest = useLatest();
   const [claims, setClaims] = useState<ReviewQueueClaim[] | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(() => {
-    if (spaceIds.length === 0) {
+    if (view.ids.length === 0) {
       setClaims([]);
       return;
     }
+    const current = latest();
     client
-      .reviewQueue(spaceIds)
-      .then((response) => setClaims(response.items))
+      .reviewQueue(view.ids)
+      .then((response) => {
+        if (current()) setClaims(response.items);
+      })
       .catch(setError);
-  }, [client, spaceIds.join(',')]);
+  }, [client, view.ids.join(','), latest]);
 
   useEffect(load, [load]);
 
@@ -56,6 +63,7 @@ export function Review() {
       </div>
 
       <ErrorNote error={error} />
+      <SpaceFilter view={view} />
 
       {claims === null ? (
         <Loading rows={5} />

@@ -622,6 +622,35 @@ select {
   margin-top: var(--s2);
 }
 
+/* A narrow screen swaps the sidebar for a button that opens it; on a wide one neither the
+   button nor the wrapper exists as far as layout is concerned. */
+.sidebar__toggle {
+  display: none;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 var(--s3);
+  border: 1px solid var(--on-navy-line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--on-navy);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sidebar__current {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar__body {
+  display: contents;
+}
+
 .main {
   padding: var(--s6) var(--s7);
   max-width: 1180px;
@@ -1081,68 +1110,53 @@ input[type='radio'] {
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    /* The bar takes its own height; a short page must not stretch it. */
+    grid-template-rows: 64px 1fr;
   }
 
+  /* One bar, 64 px: the mark, the menu button naming the view, the account. */
   .sidebar {
     min-width: 0;
-  }
-
-  .sidebar {
-    position: static;
-    height: auto;
+    height: 64px;
+    position: relative;
+    z-index: 30;
     flex-direction: row;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--s4);
-    padding: var(--s3) var(--s4);
+    gap: var(--s3);
+    padding: var(--s2) var(--s4);
+    overflow: visible;
   }
 
-  .sidebar__tagline,
-  .sidebar__scope {
-    border-top: 1px solid var(--on-navy-line);
-    padding-top: var(--s4);
-  }
-
-  .sidebar__spaces {
-    list-style: none;
-    margin: var(--s2) 0 0;
+  .sidebar__brand {
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-    font-size: 13px;
-    color: var(--on-navy-soft);
   }
 
-  .sidebar__spaces li::before {
-    content: '';
-    display: inline-block;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--cyan);
-    margin-right: var(--s2);
-    vertical-align: middle;
-  }
-
-  .sidebar__foot,
-  .zone {
+  .sidebar__name {
     display: none;
   }
 
-  .nav__link {
-    min-height: 44px;
+  .sidebar__toggle {
+    display: inline-flex;
   }
 
-  .nav {
-    flex: 1 1 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
-    min-width: 0;
+  .sidebar__body {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+    padding: var(--s2) var(--s4) var(--s4);
+    background: var(--navy);
+    box-shadow: 0 12px 24px rgb(0 0 0 / 0.35);
   }
 
-  .sidebar__scope,
-  .sidebar__tagline {
+  .sidebar__body[data-open='true'] {
+    display: block;
+  }
+
+  .sidebar__scope {
     display: none;
   }
 
@@ -3665,5 +3679,357 @@ a.strip__card:hover {
 @media (prefers-reduced-motion: reduce) {
   .connecting .brandmark {
     animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Accounts, people and spaces (core ADR 0026)
+   --------------------------------------------------------------------------- */
+
+.session:not([hidden]) {
+  display: contents;
+}
+
+.signin h1 {
+  margin-bottom: var(--s3);
+}
+
+.signin__lede,
+.signin__notice,
+.signin__server {
+  margin-bottom: var(--s4);
+}
+
+.signin__server {
+  overflow-wrap: anywhere;
+}
+
+.signin__notice,
+.signin__warning,
+.invite__warning {
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--warning-wash);
+  color: var(--warning-ink);
+}
+
+.signin__developer {
+  margin-top: var(--s5);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s2);
+}
+
+.signin__developer summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--ink-muted);
+}
+
+.signin__developer .stack {
+  padding-top: var(--s2);
+}
+
+.signin__foot {
+  margin-top: var(--s4);
+  font-size: 13px;
+}
+
+.field__hint {
+  font-size: 13px;
+}
+
+.narrow {
+  max-width: 420px;
+}
+
+.destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+}
+
+.destination__label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.destination__only {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--ink-muted);
+}
+
+.destination__select {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.spacefilter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-bottom: var(--s4);
+  font-size: 13.5px;
+  color: var(--ink-muted);
+}
+
+.spacetag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.recorder > .destination {
+  margin-bottom: var(--s3);
+}
+
+.account {
+  position: relative;
+}
+
+.account__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--on-navy-edge);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--on-navy);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account__name {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account__menu {
+  list-style: none;
+  margin: var(--s1) 0 0;
+  padding: var(--s1);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lift);
+}
+
+.account__menu a,
+.account__menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.account__menu a:hover,
+.account__menu button:hover {
+  background: var(--surface-hover);
+}
+
+.promise {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+  font-weight: 600;
+}
+
+.promise svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.addperson {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+}
+
+.addperson .field {
+  flex: 1 1 180px;
+}
+
+.addperson__hint {
+  flex-basis: 100%;
+  font-size: 13px;
+  margin: 0;
+}
+
+.setupcode {
+  margin-bottom: var(--s4);
+  padding: var(--s5);
+  border: 2px solid var(--accent-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.setupcode__code {
+  margin: 0;
+  font-size: clamp(1.15rem, 5vw, 1.8rem);
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.person:first-child {
+  border-top: 0;
+}
+
+.person__who,
+.person__actions,
+.space__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.person__name,
+.space__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.person > .confirm,
+.person > .error {
+  flex-basis: 100%;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.confirm__title {
+  font-weight: 600;
+  margin: 0;
+}
+
+.space {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.space__head {
+  margin: 0;
+}
+
+.spaces__shared {
+  margin: var(--s5) 0 var(--s3);
+}
+
+.spaces__new {
+  margin-top: var(--s4);
+}
+
+.invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+
+.invite__warning {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.invite .field {
+  flex: 1 1 180px;
+}
+
+/* The account sits under the brand, where it is on screen however long the navigation is. */
+.sidebar .sidebar__foot {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.dock__head {
+  flex-wrap: wrap;
+}
+
+#devices {
+  margin-top: var(--s4);
+}
+
+@media (max-width: 860px) {
+  /* The account menu sits beside the menu button: without it a phone cannot sign out. */
+  .sidebar .sidebar__foot {
+    display: flex;
+    margin: 0 0 0 auto;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .sidebar__foot > span {
+    display: none;
+  }
+
+  .account__menu {
+    position: absolute;
+    right: 0;
+    z-index: 20;
+    min-width: 200px;
   }
 }

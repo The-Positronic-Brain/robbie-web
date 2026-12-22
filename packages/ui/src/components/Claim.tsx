@@ -1,4 +1,5 @@
 import { Swords, TriangleAlert } from 'lucide-react';
+import { SpaceTag } from './Spaces';
 import { STANDING_HELP, STANDING_LABEL, standingOf, type StandingInput } from '../standing';
 
 /**
@@ -20,6 +21,7 @@ export function Claim({
     source_type?: string;
     model_id?: string | null;
     support_count?: string;
+    space_id?: string;
   };
   /** Set briefly after a cascade flags this claim, to animate its rail. */
   justFlagged?: boolean;
@@ -73,6 +75,7 @@ export function Claim({
               : `${claim.support_count} piece(s) of evidence`}
           </span>
         ) : null}
+        <SpaceTag spaceId={claim.space_id} />
         <span className="mono" style={{ color: 'var(--ink-faint)' }}>
           {claim.id.slice(0, 8)}
         </span>

@@ -1,5 +1,11 @@
 import { RobbieClient } from '@robbie-brain/sdk';
-import type { ChangeNotification, SessionAdapter, SignInInput } from '@robbie-brain/ui';
+import {
+  endSession,
+  signInWithPassword,
+  signInWithSetupCode,
+  type ChangeNotification,
+  type SessionAdapter,
+} from '@robbie-brain/ui';
 
 /**
  * The browser's session adapter (spec §17.2, §7.5).
@@ -28,35 +34,84 @@ function read(): StoredSession | null {
   }
 }
 
-const clientFor = (session: StoredSession) =>
+/** Tells the session when the server stops accepting this client's token. */
+const watching =
+  (onExpired: () => void): typeof fetch =>
+  async (input, init) => {
+    const response = await fetch(input, init);
+    if (response.status === 401) onExpired();
+    return response;
+  };
+
+const clientFor = (session: StoredSession, onExpired: () => void) =>
   new RobbieClient({
     baseUrl: window.location.origin,
     token: session.token,
     organizationId: session.organizationId,
+    fetchImpl: watching(onExpired),
   });
 
+function keep(session: StoredSession, onExpired: () => void): RobbieClient {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Storage unavailable — the session still works for this page load.
+  }
+  return clientFor(session, onExpired);
+}
+
+function forget(): void {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+const here = () => ({ baseUrl: window.location.origin });
+
 export const webSessionAdapter: SessionAdapter = {
-  restore() {
+  restore(onExpired) {
     const stored = read();
-    return Promise.resolve(stored ? clientFor(stored) : null);
+    return Promise.resolve(stored ? clientFor(stored, onExpired) : null);
   },
 
-  signIn(input: SignInInput) {
+  signIn(input, onExpired) {
     const session = { token: input.token.trim(), organizationId: input.organizationId.trim() };
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    } catch {
-      // Storage unavailable — the session still works for this page load.
-    }
-    return Promise.resolve(clientFor(session));
+    return Promise.resolve(keep(session, onExpired));
   },
 
-  signOut() {
+  async login({ username, password }, onExpired) {
+    const session = await signInWithPassword(here(), username, password);
+    return keep(
+      { token: session.access_token, organizationId: session.organization_id },
+      onExpired,
+    );
+  },
+
+  async setup({ code, password }, onExpired) {
+    const session = await signInWithSetupCode(here(), code, password);
+    return keep(
+      { token: session.access_token, organizationId: session.organization_id },
+      onExpired,
+    );
+  },
+
+  async signOut(client) {
+    forget();
+    if (!client) return;
     try {
-      sessionStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* nothing to clear */
+      await endSession(client);
+    } catch (cause) {
+      // An answer from the server (a developer token has no session to end, or this one had
+      // already ended) is fine; only silence leaves it open.
+      const status = (cause as { status?: number }).status;
+      if (status === undefined || status >= 500) throw cause;
     }
+  },
+
+  forget() {
+    forget();
     return Promise.resolve();
   },
 

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { RobbieError, entityNameOwner } from '@robbie-brain/sdk';
 import type { EntityList, EntitySummary } from '@robbie-brain/sdk';
 import { useClient, useSession } from '../session';
+import { SpaceFilter, useViewScope } from '../components/Spaces';
 import { Empty, ErrorNote, Loading } from '../components/Bits';
 import { ENTITY_KIND } from '../entity-kinds';
 import { newCommandId } from '../command-id';
@@ -58,8 +59,10 @@ const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLo
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function Entities() {
-  const { client, spaceIds } = useClient();
+  const { client } = useClient();
   const { me } = useSession();
+  const view = useViewScope();
+  const spaceIds = view.ids;
   const spaceKey = spaceIds.join(',');
   const [params] = useSearchParams();
   const wanted = params.get('entity');
@@ -220,7 +223,7 @@ export function Entities() {
         entity.other_names.some((other) => fold(other.name).includes(query)),
     );
   }, [items, filter]);
-  const spacesInView = new Set(items.map((entity) => entity.space_id)).size > 1;
+  const severalSpaces = (me?.spaces.length ?? 0) > 1;
   const spaceName = (id: string) =>
     me?.spaces.find((space) => space.id === id)?.name ?? 'Another space';
   const missing = wanted !== null && list !== null && !items.some((entity) => entity.id === wanted);
@@ -252,6 +255,8 @@ export function Entities() {
           was drawn, or there is nothing here yet.
         </p>
       ) : null}
+
+      <SpaceFilter view={view} />
 
       <section className="entities__backfill" aria-labelledby="entities-older">
         <h2 id="entities-older">Older claims</h2>
@@ -343,7 +348,7 @@ export function Entities() {
                     (other) => other.space_id === entity.space_id && other.id !== entity.id,
                   )}
                   truncated={list.truncated}
-                  spaceLabel={spacesInView ? spaceName(entity.space_id) : null}
+                  spaceLabel={severalSpaces ? spaceName(entity.space_id) : null}
                   spaceName={spaceName(entity.space_id)}
                   highlighted={entity.id === wanted}
                   pending={pending}

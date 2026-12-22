@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Empty, ErrorNote, Loading, useSession } from '@robbie-brain/ui';
+import { Empty, ErrorNote, Loading, useSession, writableSpaces } from '@robbie-brain/ui';
 import {
   bridge,
   formatSize,
@@ -25,6 +25,7 @@ export function FolderView() {
   const { me } = useSession();
 
   const [folder, setFolder] = useState<Folder | null>(null);
+  const [missing, setMissing] = useState(false);
   const [changeset, setChangeset] = useState<Changeset | null>(null);
   const [git, setGit] = useState<GitSummary | null>(null);
   const [server, setServer] = useState<string | null>(null);
@@ -63,9 +64,10 @@ export function FolderView() {
   useEffect(() => {
     bridge
       .folders()
-      .then((all) => {
-        const found = all.find((entry) => entry.id === folderId) ?? null;
+      .then(({ folders }) => {
+        const found = folders.find((entry) => entry.id === folderId) ?? null;
         setFolder(found);
+        setMissing(!found);
         if (found?.grants.git)
           bridge
             .git(folderId)
@@ -88,8 +90,10 @@ export function FolderView() {
     [changeset],
   );
 
-  const canCapture = Boolean(folder?.grants.capture && folder?.space_id);
-  const spaceName = me?.spaces.find((space) => space.id === folder?.space_id)?.name;
+  // The folder remembers a space on this computer; whoever is signed in must be able to write it.
+  const space = writableSpaces(me?.spaces ?? []).find((s) => s.id === folder?.space_id);
+  const canCapture = Boolean(folder?.grants.capture && space);
+  const spaceName = space?.name;
   const selectedEntries = capturable.filter((entry) => selected.has(entry.path));
   const selectedBytes = selectedEntries.reduce((total, entry) => total + entry.size, 0);
 
@@ -106,7 +110,14 @@ export function FolderView() {
       .finally(() => setCapturing(false));
   };
 
-  if (!folder) return error ? <ErrorNote error={error} /> : <Loading rows={4} />;
+  if (!folder) {
+    if (error) return <ErrorNote error={error} />;
+    return missing ? (
+      <Empty title="No such folder">It is not one you authorised.</Empty>
+    ) : (
+      <Loading rows={4} />
+    );
+  }
 
   return (
     <>
@@ -202,7 +213,7 @@ export function FolderView() {
           This folder is authorised for reading only. Turn on Capture in{' '}
           <Link to="/bridge">Authorised folders</Link> to send files to the Brain Server.
         </p>
-      ) : !folder.space_id ? (
+      ) : !space ? (
         <p className="muted" style={{ marginTop: 'var(--s5)' }}>
           Choose a space for this folder in <Link to="/bridge">Authorised folders</Link> before
           capturing. There is no default space (§3.5).

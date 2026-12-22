@@ -15,6 +15,7 @@
 //! Reviewing this app's security means reviewing this file, `guard.rs`, `vault.rs` and the
 //! capability manifest in `capabilities/default.json`. Nothing else widens what it can do.
 
+mod allow;
 mod git;
 mod guard;
 mod index;
@@ -22,6 +23,7 @@ mod session;
 mod vault;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -32,7 +34,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use guard::GuardError;
 use index::{CaptureIndex, Captured, Changeset};
 use session::{BrainResponse, SessionStatus, StoredSession};
-use vault::{Grants, Operation, Registry, Vault};
+use vault::{Grants, Operation, Owner, Registry, Vault};
 
 /// Errors cross into the WebView as plain strings. They are written for a person to read —
 /// "This folder is authorised, but not for capture" — and never carry an absolute path the
@@ -47,6 +49,8 @@ pub struct Bridge {
     config_dir: PathBuf,
     registry: Mutex<Registry>,
     session: Mutex<Option<StoredSession>>,
+    /// Counts sign-ins and sign-outs. Written only while `session` is locked.
+    epoch: AtomicU64,
     device_id: String,
     http: reqwest::Client,
     realtime: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
@@ -67,32 +71,118 @@ impl Bridge {
             .join(format!("{vault_id}.json"))
     }
 
-    fn vault(&self, id: &str, operation: Operation) -> Result<Vault, GuardError> {
+    fn vault(&self, id: &str, operation: Operation, owner: &Owner) -> Result<Vault, GuardError> {
         let registry = self.registry.lock().expect("registry lock");
-        let vault = registry.get(id)?;
+        let vault = registry.get(id, owner)?;
         vault.require(operation)?;
         Ok(vault.clone())
     }
 
-    fn credentials(&self) -> Result<StoredSession, String> {
-        self.session
-            .lock()
-            .expect("session lock")
+    /// The stored credential and the number of the session it belongs to.
+    fn current(&self) -> Result<(StoredSession, u64), String> {
+        let session = self.session.lock().expect("session lock");
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        session
             .clone()
+            .map(|stored| (stored, epoch))
             .ok_or_else(|| "Not signed in.".to_string())
     }
+
+    /// The credential, only if it is still the one `epoch` was issued for. Work begun by one
+    /// person is never finished with another's.
+    fn credentials(&self, epoch: u64) -> Result<StoredSession, String> {
+        match self.current() {
+            Ok((stored, now)) if now == epoch => Ok(stored),
+            _ => Err(SESSION_CHANGED.to_string()),
+        }
+    }
+
+    /// Put another credential (or none) in place and hand back the one that was there.
+    fn replace(&self, next: Option<StoredSession>) -> Option<StoredSession> {
+        let mut session = self.session.lock().expect("session lock");
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        std::mem::replace(&mut *session, next)
+    }
+
+    /// Who is signed in, as the server says, for deciding whose folders these are.
+    async fn owner(&self) -> Result<(Owner, u64), String> {
+        let (stored, epoch) = self.current()?;
+        let server = url::Url::parse(&stored.base_url)
+            .map_err(|_| "The server address is not a valid URL.".to_string())?
+            .origin()
+            .ascii_serialization();
+        let account = match stored.user_id {
+            Some(account) => account,
+            None => {
+                let account = self.account_of(&stored).await?;
+                let mut session = self.session.lock().expect("session lock");
+                if self.epoch.load(Ordering::SeqCst) != epoch {
+                    return Err(SESSION_CHANGED.to_string());
+                }
+                if let Some(current) = session.as_mut() {
+                    current.user_id = Some(account.clone());
+                    session::save(&self.session_file(), current).map_err(fail)?;
+                }
+                account
+            }
+        };
+        Ok((Owner { server, account }, epoch))
+    }
+
+    /// `GET /v1/me`: whether the token works, and whose it is.
+    async fn account_of(&self, credentials: &StoredSession) -> Result<String, String> {
+        let url = session::resolve(&credentials.base_url, "/v1/me").map_err(fail)?;
+        let response = self
+            .http
+            .get(url)
+            .bearer_auth(&credentials.token)
+            .header("x-robbie-organization", &credentials.organization_id)
+            .send()
+            .await
+            .map_err(|error| format!("Could not reach the Brain Server: {error}"))?;
+
+        if !response.status().is_success() {
+            return Err(match response.status().as_u16() {
+                401 => "The Brain Server rejected that token.".to_string(),
+                403 => "That token does not have access to this organization.".to_string(),
+                other => format!("The Brain Server answered {other}."),
+            });
+        }
+        response
+            .json::<Me>()
+            .await
+            .map(|me| me.user.id)
+            .map_err(|_| "The server's answer could not be read.".to_string())
+    }
+
+    fn status(&self) -> SessionStatus {
+        let session = self.session.lock().expect("session lock");
+        SessionStatus {
+            connected: session.is_some(),
+            base_url: session.as_ref().map(|s| s.base_url.clone()),
+            organization_id: session.as_ref().map(|s| s.organization_id.clone()),
+            session: self.epoch.load(Ordering::SeqCst),
+        }
+    }
+}
+
+const SESSION_CHANGED: &str = "The signed-in session changed. Try again.";
+
+#[derive(Deserialize)]
+struct Me {
+    user: Account,
+}
+
+#[derive(Deserialize)]
+struct Account {
+    id: String,
 }
 
 // -- session -----------------------------------------------------------------
 
 #[tauri::command]
 fn session_status(bridge: State<'_, Bridge>) -> SessionStatus {
-    let session = bridge.session.lock().expect("session lock");
-    SessionStatus {
-        connected: session.is_some(),
-        base_url: session.as_ref().map(|s| s.base_url.clone()),
-        organization_id: session.as_ref().map(|s| s.organization_id.clone()),
-    }
+    bridge.status()
 }
 
 /// Store credentials, but only after they work.
@@ -107,48 +197,158 @@ async fn session_sign_in(
     token: String,
     organization_id: String,
 ) -> Reply<SessionStatus> {
-    let candidate = StoredSession {
+    let mut candidate = StoredSession {
         base_url: base_url.trim().trim_end_matches('/').to_string(),
         token: token.trim().to_string(),
         organization_id: organization_id.trim().to_string(),
+        user_id: None,
     };
+    candidate.user_id = Some(bridge.account_of(&candidate).await?);
 
-    let url = session::resolve(&candidate.base_url, "/v1/me").map_err(fail)?;
-    let response = bridge
-        .http
-        .get(url)
-        .bearer_auth(&candidate.token)
-        .header("x-robbie-organization", &candidate.organization_id)
+    session::save(&bridge.session_file(), &candidate).map_err(fail)?;
+    bridge.replace(Some(candidate));
+    Ok(bridge.status())
+}
+
+/// What the WebView learns from a password or setup-code sign-in. Never the token.
+#[derive(Serialize)]
+struct SignInOutcome {
+    status: u16,
+    /// The server's Problem Details when it refused.
+    problem: Option<String>,
+    session: SessionStatus,
+}
+
+#[derive(Deserialize)]
+struct LocalSessionReply {
+    access_token: String,
+    organization_id: String,
+    user: Account,
+}
+
+/// Sign in with a local account (ADR 0026). The token is read and stored here.
+#[tauri::command]
+async fn session_login(
+    bridge: State<'_, Bridge>,
+    base_url: String,
+    username: String,
+    password: String,
+) -> Reply<SignInOutcome> {
+    let body = serde_json::json!({ "username": username, "password": password });
+    open_session(bridge, base_url, "/v1/auth/login", body).await
+}
+
+/// Choose a password with a setup code, and sign in.
+#[tauri::command]
+async fn session_setup(
+    bridge: State<'_, Bridge>,
+    base_url: String,
+    code: String,
+    password: String,
+) -> Reply<SignInOutcome> {
+    let body = serde_json::json!({ "code": code, "password": password });
+    open_session(bridge, base_url, "/v1/auth/setup", body).await
+}
+
+async fn open_session(
+    bridge: State<'_, Bridge>,
+    base_url: String,
+    path: &str,
+    body: serde_json::Value,
+) -> Reply<SignInOutcome> {
+    let base_url = base_url.trim().trim_end_matches('/').to_string();
+    let url = session::resolve(&base_url, path).map_err(fail)?;
+    // No redirects: a 307 would send the password on to wherever it points.
+    let http = reqwest::Client::builder()
+        .user_agent(concat!("robbie-desktop/", env!("CARGO_PKG_VERSION")))
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = http
+        .post(url)
+        .json(&body)
         .send()
         .await
         .map_err(|error| format!("Could not reach the Brain Server: {error}"))?;
 
-    if !response.status().is_success() {
-        let status = response.status().as_u16();
-        return Err(match status {
-            401 => "The Brain Server rejected that token.".to_string(),
-            403 => "That token does not have access to this organization.".to_string(),
-            other => format!("The Brain Server answered {other}."),
+    let status = response.status();
+    if !status.is_success() {
+        return Ok(SignInOutcome {
+            status: status.as_u16(),
+            problem: Some(response.text().await.unwrap_or_default()),
+            session: bridge.status(),
         });
     }
-
-    session::save(&bridge.session_file(), &candidate).map_err(fail)?;
-    *bridge.session.lock().expect("session lock") = Some(candidate);
-    Ok(session_status(bridge))
+    let reply: LocalSessionReply = response
+        .json()
+        .await
+        .map_err(|_| "The server's answer could not be read.".to_string())?;
+    let session = StoredSession {
+        base_url,
+        token: reply.access_token,
+        organization_id: reply.organization_id,
+        user_id: Some(reply.user.id),
+    };
+    session::save(&bridge.session_file(), &session).map_err(fail)?;
+    bridge.replace(Some(session));
+    Ok(SignInOutcome {
+        status: status.as_u16(),
+        problem: None,
+        session: bridge.status(),
+    })
 }
 
+/// What signing out achieved. Each part is reported, so nothing is claimed that did not happen.
+#[derive(Serialize)]
+struct SignOutOutcome {
+    /// False when the saved sign-in is still on disk.
+    stored_removed: bool,
+    /// The server could not be told: unreachable, or failing.
+    server_unreachable: bool,
+    /// The server confirmed the token no longer works.
+    session_ended: bool,
+}
+
+/// Forget the credential, then tell the server to end the session.
+///
+/// In that order, so that nothing on this computer can use it while the server is being told,
+/// and so that a server that cannot be reached does not keep anybody signed in here.
 #[tauri::command]
-fn session_sign_out(bridge: State<'_, Bridge>) -> SessionStatus {
-    session::clear(&bridge.session_file());
-    *bridge.session.lock().expect("session lock") = None;
+async fn session_sign_out(bridge: State<'_, Bridge>) -> Reply<SignOutOutcome> {
+    let stored_removed = session::clear(&bridge.session_file()).is_ok();
+    let previous = bridge.replace(None);
     if let Some(handle) = bridge.realtime.lock().expect("realtime lock").take() {
         handle.abort();
     }
-    SessionStatus {
-        connected: false,
-        base_url: None,
-        organization_id: None,
+    let mut outcome = SignOutOutcome {
+        stored_removed,
+        server_unreachable: false,
+        session_ended: false,
+    };
+    if let Some(credentials) = previous {
+        let url = session::resolve(&credentials.base_url, "/v1/auth/logout").map_err(fail)?;
+        let response = bridge
+            .http
+            .post(url)
+            .bearer_auth(&credentials.token)
+            .header("x-robbie-organization", &credentials.organization_id)
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await;
+        // Another 4xx means there was no session to end, as with a developer token.
+        match response {
+            Ok(response) if response.status().is_server_error() => {
+                outcome.server_unreachable = true;
+            }
+            Ok(response) => {
+                outcome.session_ended =
+                    response.status().is_success() || response.status().as_u16() == 401;
+            }
+            Err(_) => outcome.server_unreachable = true,
+        }
     }
+    Ok(outcome)
 }
 
 /// The WebView's only route to the network.
@@ -161,29 +361,23 @@ async fn brain_request(
     method: String,
     path: String,
     body: Option<String>,
+    session: u64,
 ) -> Reply<BrainResponse> {
-    let credentials = bridge.credentials()?;
+    let credentials = bridge.credentials(session)?;
     let url = session::resolve(&credentials.base_url, &path).map_err(fail)?;
-
-    let method = match method.to_ascii_uppercase().as_str() {
-        "GET" => reqwest::Method::GET,
-        "POST" => reqwest::Method::POST,
-        // PATCH carries upload chunks (§17.2) and transcript corrections (§3.9). The list
-        // stays an explicit allowlist rather than a passthrough: a credentialed client that
-        // will issue whatever verb it is handed is one bug away from a DELETE the interface
-        // never meant to send.
-        "PATCH" => reqwest::Method::PATCH,
-        other => return Err(format!("{other} is not allowed from the interface.")),
-    };
+    let method = allow::allowed(&method, url.path())
+        .ok_or_else(|| "That request is not one the interface may make.".to_string())?;
 
     let mut request = bridge
         .http
         .request(method, url)
         .bearer_auth(&credentials.token)
-        .header("x-robbie-organization", &credentials.organization_id)
-        .header("content-type", "application/json");
+        .header("x-robbie-organization", &credentials.organization_id);
+    // Only when there is a body: the server refuses a JSON content type with nothing in it.
     if let Some(body) = body {
-        request = request.body(body);
+        request = request
+            .header("content-type", "application/json")
+            .body(body);
     }
 
     let response = request
@@ -192,6 +386,9 @@ async fn brain_request(
         .map_err(|error| format!("Could not reach the Brain Server: {error}"))?;
     let status = response.status().as_u16();
     let body = response.text().await.unwrap_or_default();
+    if allow::carries_token(&body) {
+        return Err("That answer is not one the interface may read.".to_string());
+    }
     Ok(BrainResponse { status, body })
 }
 
@@ -212,8 +409,10 @@ async fn brain_upload_chunk(
     upload_id: String,
     offset: u64,
     chunk_base64: String,
+    session: u64,
 ) -> Reply<BrainResponse> {
-    let credentials = bridge.credentials()?;
+    // The session the upload was begun in: another person's credential never carries it on.
+    let credentials = bridge.credentials(session)?;
 
     // The id goes into a URL path, so it has to be an id. Anything else is a caller bug and a
     // way to reach a path this command was not meant to build.
@@ -255,8 +454,12 @@ async fn brain_upload_chunk(
 /// Authorization header. So the bytes come through here and the interface builds the same
 /// object URL on the other side.
 #[tauri::command]
-async fn brain_fetch_audio(bridge: State<'_, Bridge>, evidence_id: String) -> Reply<String> {
-    let credentials = bridge.credentials()?;
+async fn brain_fetch_audio(
+    bridge: State<'_, Bridge>,
+    evidence_id: String,
+    session: u64,
+) -> Reply<String> {
+    let credentials = bridge.credentials(session)?;
     if !evidence_id
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -298,13 +501,18 @@ async fn brain_fetch_audio(bridge: State<'_, Bridge>, evidence_id: String) -> Re
 /// Delivery stays best-effort, exactly as it is on the web: a dropped socket costs a refresh,
 /// because `GET /v1/changes` with a cursor is the authoritative record.
 #[tauri::command]
-fn realtime_start(app: tauri::AppHandle, bridge: State<'_, Bridge>, space_ids: Vec<String>) {
+fn realtime_start(
+    app: tauri::AppHandle,
+    bridge: State<'_, Bridge>,
+    space_ids: Vec<String>,
+    session: u64,
+) {
     use futures_util::StreamExt;
 
     if let Some(previous) = bridge.realtime.lock().expect("realtime lock").take() {
         previous.abort();
     }
-    let Ok(credentials) = bridge.credentials() else {
+    let Ok(credentials) = bridge.credentials(session) else {
         return;
     };
     let Ok(tickets_url) = session::resolve(&credentials.base_url, "/v1/realtime/tickets") else {
@@ -386,16 +594,22 @@ fn view(vault: &Vault) -> VaultView {
     }
 }
 
+#[derive(Serialize)]
+struct FolderList {
+    folders: Vec<VaultView>,
+    /// Grants from before accounts. A number only: whose folders they were is not known.
+    to_authorise_again: usize,
+}
+
 #[tauri::command]
-fn vault_list(bridge: State<'_, Bridge>) -> Vec<VaultView> {
-    bridge
-        .registry
-        .lock()
-        .expect("registry lock")
-        .vaults
-        .values()
-        .map(view)
-        .collect()
+async fn vault_list(bridge: State<'_, Bridge>) -> Reply<FolderList> {
+    let (owner, _) = bridge.owner().await?;
+    let registry = bridge.registry.lock().expect("registry lock");
+    let folders = registry.owned(&owner).map(view).collect();
+    Ok(FolderList {
+        folders,
+        to_authorise_again: registry.unowned(),
+    })
 }
 
 /// Authorise a folder.
@@ -414,6 +628,7 @@ fn vault_list(bridge: State<'_, Bridge>) -> Vec<VaultView> {
 /// `vault_set_grants`, which asks natively.
 #[tauri::command]
 async fn vault_authorize(app: tauri::AppHandle, bridge: State<'_, Bridge>) -> Reply<VaultView> {
+    let (owner, epoch) = bridge.owner().await?;
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Err(CANCELLED.to_string());
     };
@@ -426,8 +641,10 @@ async fn vault_authorize(app: tauri::AppHandle, bridge: State<'_, Bridge>) -> Re
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
 
+    // The picker stays open for as long as it takes; the grant is for whoever asked.
+    bridge.credentials(epoch)?;
     let mut registry = bridge.registry.lock().expect("registry lock");
-    let vault = registry
+    let (vault, claimed) = registry
         .add(
             &path,
             label,
@@ -436,8 +653,13 @@ async fn vault_authorize(app: tauri::AppHandle, bridge: State<'_, Bridge>) -> Re
                 capture: false,
                 git: false,
             },
+            &owner,
         )
         .map_err(fail)?;
+    if claimed {
+        // What an earlier grant sent is not this person's record.
+        let _ = std::fs::remove_file(bridge.index_file(&vault.id));
+    }
     registry.save(&bridge.registry_file()).map_err(fail)?;
     Ok(view(&vault))
 }
@@ -459,8 +681,10 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 #[tauri::command]
-fn vault_forget(bridge: State<'_, Bridge>, id: String) -> Reply<()> {
+async fn vault_forget(bridge: State<'_, Bridge>, id: String) -> Reply<()> {
+    let (owner, _) = bridge.owner().await?;
     let mut registry = bridge.registry.lock().expect("registry lock");
+    registry.get(&id, &owner).map_err(fail)?;
     registry.vaults.remove(&id);
     registry.save(&bridge.registry_file()).map_err(fail)?;
     // The capture index goes with it. Keeping it would mean a folder re-authorised later
@@ -485,9 +709,10 @@ async fn vault_set_grants(
     id: String,
     grants: Grants,
 ) -> Reply<VaultView> {
+    let (owner, epoch) = bridge.owner().await?;
     let (label, path, escalations) = {
         let registry = bridge.registry.lock().expect("registry lock");
-        let vault = registry.get(&id).map_err(fail)?;
+        let vault = registry.get(&id, &owner).map_err(fail)?;
         let mut escalations = Vec::new();
         if grants.capture && !vault.grants.capture {
             escalations.push("send the contents of its files to the Brain Server");
@@ -517,8 +742,9 @@ async fn vault_set_grants(
         }
     }
 
+    bridge.credentials(epoch)?;
     let mut registry = bridge.registry.lock().expect("registry lock");
-    let vault = registry.vaults.get_mut(&id).ok_or("No such folder.")?;
+    let vault = registry.get_mut(&id, &owner).map_err(fail)?;
     vault.grants = grants;
     let updated = view(vault);
     registry.save(&bridge.registry_file()).map_err(fail)?;
@@ -526,13 +752,14 @@ async fn vault_set_grants(
 }
 
 #[tauri::command]
-fn vault_set_space(
+async fn vault_set_space(
     bridge: State<'_, Bridge>,
     id: String,
     space_id: Option<String>,
 ) -> Reply<VaultView> {
+    let (owner, _) = bridge.owner().await?;
     let mut registry = bridge.registry.lock().expect("registry lock");
-    let vault = registry.vaults.get_mut(&id).ok_or("No such folder.")?;
+    let vault = registry.get_mut(&id, &owner).map_err(fail)?;
     vault.space_id = space_id.filter(|value| !value.is_empty());
     let updated = view(vault);
     registry.save(&bridge.registry_file()).map_err(fail)?;
@@ -542,26 +769,32 @@ fn vault_set_space(
 // -- reading, scanning, capturing --------------------------------------------
 
 #[tauri::command]
-fn vault_scan(bridge: State<'_, Bridge>, id: String) -> Reply<Changeset> {
-    let vault = bridge.vault(&id, Operation::Read).map_err(fail)?;
+async fn vault_scan(bridge: State<'_, Bridge>, id: String) -> Reply<Changeset> {
+    let (owner, epoch) = bridge.owner().await?;
+    let vault = bridge.vault(&id, Operation::Read, &owner).map_err(fail)?;
     let root = vault.root().map_err(fail)?;
     let stored = CaptureIndex::load(&bridge.index_file(&id));
-    index::scan(&root, &stored).map_err(fail)
+    let changeset = index::scan(&root, &stored).map_err(fail)?;
+    bridge.credentials(epoch)?;
+    Ok(changeset)
 }
 
 /// The first 40 KB of one file, for a person who asked to look at it.
 #[tauri::command]
-fn vault_preview(bridge: State<'_, Bridge>, id: String, path: String) -> Reply<String> {
-    let vault = bridge.vault(&id, Operation::Read).map_err(fail)?;
+async fn vault_preview(bridge: State<'_, Bridge>, id: String, path: String) -> Reply<String> {
+    let (owner, epoch) = bridge.owner().await?;
+    let vault = bridge.vault(&id, Operation::Read, &owner).map_err(fail)?;
     let root = vault.root().map_err(fail)?;
     let resolved = guard::resolve_within(&root, &path).map_err(fail)?;
     let text = index::read_text(&resolved).map_err(fail)?;
+    bridge.credentials(epoch)?;
     Ok(text.chars().take(40_000).collect())
 }
 
 #[tauri::command]
-fn vault_open(bridge: State<'_, Bridge>, id: String, path: String) -> Reply<()> {
-    let vault = bridge.vault(&id, Operation::Read).map_err(fail)?;
+async fn vault_open(bridge: State<'_, Bridge>, id: String, path: String) -> Reply<()> {
+    let (owner, _) = bridge.owner().await?;
+    let vault = bridge.vault(&id, Operation::Read, &owner).map_err(fail)?;
     let root = vault.root().map_err(fail)?;
     let resolved = guard::resolve_within(&root, &path).map_err(fail)?;
 
@@ -617,13 +850,16 @@ async fn vault_capture(
     id: String,
     paths: Vec<String>,
 ) -> Reply<Vec<CaptureOutcome>> {
-    let vault = bridge.vault(&id, Operation::Capture).map_err(fail)?;
+    let (owner, epoch) = bridge.owner().await?;
+    let vault = bridge
+        .vault(&id, Operation::Capture, &owner)
+        .map_err(fail)?;
     let space_id = vault
         .space_id
         .clone()
         .ok_or("Choose a space for this folder before capturing. §3.5 has no default space.")?;
     let root = vault.root().map_err(fail)?;
-    let credentials = bridge.credentials()?;
+    let credentials = bridge.credentials(epoch)?;
     let url = session::resolve(&credentials.base_url, "/v1/captures").map_err(fail)?;
 
     let index_file = bridge.index_file(&id);
@@ -631,6 +867,10 @@ async fn vault_capture(
     let mut outcomes = Vec::new();
 
     for path in paths {
+        // Somebody signed out half way: the rest of the files are not sent.
+        if bridge.credentials(epoch).is_err() {
+            break;
+        }
         let outcome = (|| -> Result<(String, String, String, u64, String), String> {
             let resolved = guard::resolve_within(&root, &path).map_err(fail)?;
             let text = index::read_text(&resolved).map_err(fail)?;
@@ -750,6 +990,8 @@ async fn vault_capture(
     // Written once, after the batch: a crash mid-batch costs a re-scan, and re-capturing an
     // already-captured file is a replay rather than a duplicate (§10.4).
     stored.save(&index_file).map_err(fail)?;
+    // The report names files; it is for whoever asked.
+    bridge.credentials(epoch)?;
     Ok(outcomes)
 }
 
@@ -782,10 +1024,13 @@ fn capture_command_id(device_id: &str, space_id: &str, body: &serde_json::Value)
 }
 
 #[tauri::command]
-fn vault_git(bridge: State<'_, Bridge>, id: String) -> Reply<git::GitSummary> {
-    let vault = bridge.vault(&id, Operation::Git).map_err(fail)?;
+async fn vault_git(bridge: State<'_, Bridge>, id: String) -> Reply<git::GitSummary> {
+    let (owner, epoch) = bridge.owner().await?;
+    let vault = bridge.vault(&id, Operation::Git, &owner).map_err(fail)?;
     let root = vault.root().map_err(fail)?;
-    git::summary(&root).map_err(fail)
+    let summary = git::summary(&root).map_err(fail)?;
+    bridge.credentials(epoch)?;
+    Ok(summary)
 }
 
 /// The rules the bridge actually enforces, so the interface can state them without keeping a
@@ -840,8 +1085,11 @@ pub fn run() {
                 device_id: device_id(&config_dir),
                 registry: Mutex::new(registry),
                 session: Mutex::new(session),
+                epoch: AtomicU64::new(0),
                 http: reqwest::Client::builder()
                     .user_agent(concat!("robbie-desktop/", env!("CARGO_PKG_VERSION")))
+                    // An allowed request must not be forwarded to one that is not.
+                    .redirect(reqwest::redirect::Policy::none())
                     .build()?,
                 realtime: Mutex::new(None),
                 config_dir,
@@ -852,6 +1100,8 @@ pub fn run() {
             session_status,
             session_sign_in,
             session_sign_out,
+            session_login,
+            session_setup,
             brain_request,
             brain_upload_chunk,
             brain_fetch_audio,
@@ -875,7 +1125,35 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::capture_command_id;
+    use super::*;
+
+    /// What an upload, or any request, begun by one person meets after another signs in.
+    #[test]
+    fn a_session_that_has_ended_gets_no_credential() {
+        let bridge = Bridge {
+            config_dir: PathBuf::new(),
+            registry: Mutex::new(Registry::default()),
+            session: Mutex::new(None),
+            epoch: AtomicU64::new(0),
+            device_id: String::new(),
+            http: reqwest::Client::new(),
+            realtime: Mutex::new(None),
+        };
+        let signed_in = |token: &str| StoredSession {
+            base_url: "http://127.0.0.1:8080".into(),
+            token: token.into(),
+            organization_id: "org".into(),
+            user_id: None,
+        };
+        bridge.replace(Some(signed_in("first")));
+        let (_, first) = bridge.current().expect("signed in");
+        assert_eq!(bridge.credentials(first).expect("same").token, "first");
+
+        bridge.replace(None);
+        assert!(bridge.credentials(first).is_err());
+        bridge.replace(Some(signed_in("second")));
+        assert!(bridge.credentials(first).is_err());
+    }
 
     fn body(title: &str, folder: &str, text: &str) -> serde_json::Value {
         serde_json::json!({
