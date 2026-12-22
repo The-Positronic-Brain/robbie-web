@@ -75,6 +75,11 @@ shows the result once a worker has finished. It only sends organizations the ses
 The web end-to-end suite skips itself without a live Brain Server; CI runs the build and the
 desktop suite.
 
+## Deleting a note
+
+"Delete note", at the end of an open note, erases its recording and text for good after saying
+what goes with it. There is no undo. Backups of the server keep the note until they expire.
+
 ## Security
 
 Report vulnerabilities as described in the core repository's

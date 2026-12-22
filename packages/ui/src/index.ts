@@ -26,6 +26,7 @@ export type {
   SetupInput,
   ChangeNotification,
 } from './session';
+export { rememberTransport } from './deletion-api';
 export { SessionGate } from './components/SessionGate';
 export { AccountMenu } from './components/AccountMenu';
 export { SideNav } from './components/SideNav';

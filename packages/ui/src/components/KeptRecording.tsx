@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from '../session';
+import { DeleteDialog } from './DeleteNote';
 import type { RecordedAudio, Recorder } from '../voice';
 
 export function useKeptRecording(recorder: Recorder, send: (audio: RecordedAudio) => void) {
@@ -33,6 +34,7 @@ export function KeptRecording({
   onSend: (audio: RecordedAudio) => void;
 }) {
   const { audio, discard } = kept;
+  const [asking, setAsking] = useState(false);
   if (!audio) return null;
   return (
     <div className="row row--wrap">
@@ -48,9 +50,25 @@ export function KeptRecording({
       >
         {destination ? `Save to ${destination}` : 'Choose where to save first'}
       </button>
-      <button type="button" className="btn btn--small" onClick={discard}>
-        Discard
+      <button
+        type="button"
+        className="btn btn--small btn--danger"
+        aria-haspopup="dialog"
+        onClick={() => setAsking(true)}
+      >
+        Delete recording
       </button>
+      {asking ? (
+        <DeleteDialog
+          title="Delete this recording?"
+          lines={['It has not been sent. This recording is erased.']}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            discard();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

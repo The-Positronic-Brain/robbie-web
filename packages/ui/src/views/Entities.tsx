@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RobbieError, entityNameOwner } from '@robbie-brain/sdk';
 import type { EntityList, EntitySummary } from '@robbie-brain/sdk';
+import { useNoteDeleted } from '../hooks';
 import { useClient, useSession } from '../session';
 import { SpaceFilter, useViewScope } from '../components/Spaces';
 import { Empty, ErrorNote, Loading } from '../components/Bits';
@@ -119,6 +120,8 @@ export function Entities() {
       epoch.current += 1;
     };
   }, [fetchList]);
+
+  useNoteDeleted(useCallback(() => void fetchList(), [fetchList]));
 
   // After a change that removes the control the person was on, put focus somewhere that still
   // exists instead of letting it fall to the top of the page.

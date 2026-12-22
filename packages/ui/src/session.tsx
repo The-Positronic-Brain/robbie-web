@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import type { RobbieClient, MeResponse } from '@robbie-brain/sdk';
 import { PERSONAL_NAME } from './organizations.ts';
 import { sdkVoiceTransport, type VoiceTransport } from './voice';
+import { asHeard } from './note-deletion.ts';
 
 /**
  * Session state, shared by every interface built on this package.
@@ -113,6 +114,10 @@ interface SessionValue {
   /** Subscribe to changes in the current scope. Returns a no-op when unsupported. */
   subscribe: (onChange: (change: ChangeNotification) => void) => () => void;
   voice: VoiceTransport;
+  /** Tell every listener on this device of a change made here, without waiting for the server. */
+  announce: (change: ChangeNotification) => void;
+  /** A short confirmation that stays up across screens. */
+  say: (message: string) => void;
   /** The address of the server this session talks to, or '' while there is none. */
   serverUrl: string;
 }
@@ -268,10 +273,30 @@ export function SessionProvider({
   const spaceIds = useMemo(() => me?.spaces.map((space) => space.id) ?? [], [me]);
   const spaceKey = spaceIds.join(',');
 
+  const listeners = useRef(new Set<(change: ChangeNotification) => void>());
+  const announce = useCallback((change: ChangeNotification) => {
+    for (const hear of [...listeners.current]) hear(change);
+  }, []);
+  const [said, say] = useState('');
+  useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(() => say(''), 6000);
+    return () => clearTimeout(timer);
+  }, [said]);
+  useEffect(() => say(''), [client, expired]);
+
   const subscribe = useCallback(
     (onChange: (change: ChangeNotification) => void) => {
-      if (!client || expired || !adapter.subscribe || spaceIds.length === 0) return () => {};
-      return adapter.subscribe(client, spaceIds, onChange);
+      const hear = (change: ChangeNotification) => asHeard(change).forEach(onChange);
+      listeners.current.add(hear);
+      const stop =
+        !client || expired || !adapter.subscribe || spaceIds.length === 0
+          ? undefined
+          : adapter.subscribe(client, spaceIds, hear);
+      return () => {
+        listeners.current.delete(hear);
+        stop?.();
+      };
     },
     [client, adapter, spaceKey, expired],
   );
@@ -299,6 +324,8 @@ export function SessionProvider({
       signOut,
       refreshMe,
       subscribe,
+      announce,
+      say,
       voice,
       serverUrl,
     }),
@@ -321,7 +348,15 @@ export function SessionProvider({
     ],
   );
 
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={value}>
+      {children}
+      {/* Always present, so that what is put into it is announced. */}
+      <p className="said" role="status">
+        {said}
+      </p>
+    </SessionContext.Provider>
+  );
 }
 
 export function useSession(): SessionValue {

@@ -123,6 +123,10 @@ export class BrainStub {
   rereads: Record<string, unknown>[] = [];
   /** Lines of the one recording that has a transcript. */
   lines: { id: string; content: string }[] = [];
+  /** What deleting a note would do, by note id; a note not named here can be deleted. */
+  deletion = new Map<string, Record<string, unknown>>();
+  /** Set to refuse the next deletion with this status. */
+  refuseDeletion: number | null = null;
   /** The organization the next sign-in lands in. */
   organization = 'org-1';
   private sockets: { send(data: string): void }[] = [];
@@ -280,6 +284,27 @@ export class BrainStub {
         unprocessed_text: segmented ? null : (note.raw ?? null),
       });
     }
+    const counted = path.match(/^\/v1\/evidence\/([^/]+)\/deletion$/);
+    const erased = path.match(/^\/v1\/evidence\/([^/]+)$/);
+    const target = counted?.[1] ?? (method === 'DELETE' ? erased?.[1] : undefined);
+    if (target) {
+      const note = this.notes.find((n) => n.id === target && readable(n.space_id));
+      if (!note) return { status: 404, body: { title: 'Not Found', status: 404 } };
+      const effect = {
+        can_delete: true,
+        claims_deleted: 0,
+        claims_flagged: 0,
+        missions: 0,
+        ...this.deletion.get(target),
+      };
+      if (counted) return ok(effect);
+      if (this.refuseDeletion) {
+        const status = this.refuseDeletion;
+        return { status, body: { title: 'Refused', status, detail: 'Try again later.' } };
+      }
+      this.notes = this.notes.filter((n) => n !== note);
+      return ok({ claims_deleted: effect.claims_deleted, claims_flagged: effect.claims_flagged });
+    }
     const of = path.match(/^\/v1\/evidence\/([^/]+)\/missions$/);
     if (of) {
       const id = of[1]!;
@@ -376,7 +401,15 @@ export class BrainStub {
       return ok({ mission_id: about[1], entity_ids: body?.entity_ids, status: 'accepted' });
     }
     if (path === '/v1/entities') {
-      return ok({ items: ENTITIES, truncated: false });
+      return ok({
+        items: ENTITIES.map((e) => ({
+          ...e,
+          space_id: 's-porto',
+          claim_count: 1,
+          other_names: [],
+        })),
+        truncated: false,
+      });
     }
     if (path.endsWith('/timeline')) return ok({ items: [] });
     const snapshot = path.match(/^\/v1\/missions\/(m-[^/]+)$/);

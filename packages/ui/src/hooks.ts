@@ -96,3 +96,15 @@ export function useLatest(): () => () => boolean {
     return () => sequence.current === mine;
   }, []);
 }
+
+/** Runs when a note is deleted, here or elsewhere: for screens that show what came from notes. */
+export function useNoteDeleted(reload: () => void): void {
+  const { subscribe } = useSession();
+  useEffect(
+    () =>
+      subscribe((change) => {
+        if (change.eventType === 'capture.deleted') reload();
+      }),
+    [subscribe, reload],
+  );
+}

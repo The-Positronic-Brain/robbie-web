@@ -386,6 +386,17 @@ test('a session ending mid-recording closes the microphone and keeps the audio',
   await expect(signInScreen(page)).toBeVisible({ timeout: 10_000 });
   await signIn(page, 'lucia');
   await expect(page.getByText('A recording has not been saved yet.')).toBeVisible();
+
+  const erase = page.getByRole('button', { name: 'Delete recording' });
+  await erase.click();
+  const asked = page.getByRole('alertdialog', { name: 'Delete this recording?' });
+  await expect(asked).toContainText('It has not been sent.');
+  await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(erase).toBeFocused();
+  await erase.click();
+  await asked.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('A recording has not been saved yet.')).toHaveCount(0);
 });
 
 test('a microphone granted after the session ended is closed at once', async ({ page }) => {

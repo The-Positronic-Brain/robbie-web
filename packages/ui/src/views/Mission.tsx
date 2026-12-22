@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useClient } from '../session';
-import { useLatest } from '../hooks';
+import { useLatest, useNoteDeleted } from '../hooks';
 import { Claim } from '../components/Claim';
 import { MissionNotes } from '../components/MissionNotes';
 import { Empty, ErrorNote, Loading, Panel, Revision } from '../components/Bits';
@@ -69,6 +69,7 @@ function OneMission({ missionId }: { missionId: string }) {
   }, [client, missionId, spaceIds.join(','), latest]);
 
   useEffect(load, [load]);
+  useNoteDeleted(load);
 
   if (error && !snapshot)
     return (

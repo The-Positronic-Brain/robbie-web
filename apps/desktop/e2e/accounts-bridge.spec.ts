@@ -176,3 +176,45 @@ test('the pairing QR points at the configured server, never at the app’s own p
   await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
   await expect(page.getByText('http://192.168.1.20:8080')).toBeVisible();
 });
+
+test('a note is deleted through the bridge', async ({ page }) => {
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const answer = (body) => Promise.resolve({ status: 200, body: JSON.stringify(body) });
+    let gone = false;
+    const note = {
+      id: 'ev-1', space_id: 'space-1', kind: 'text', source_type: 'user', title: 'Porto call',
+      title_is_auto: false, preview: 'Ask Lucia', captured_at: '2026-12-01T10:00:00Z',
+      created_at: '2026-12-01T10:00:00Z', ingest_state: 'indexed', duration_ms: null,
+      mission_id: null, transcript_edited_at: null,
+      claims: { proposed: 0, accepted: 0, in_doubt: 0 },
+    };
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command !== 'brain_request') return invoke(command, args);
+      const path = args.path.split('?')[0];
+      if (args.method === 'DELETE' && path === '/v1/evidence/ev-1') {
+        invoke(command, args).catch(() => {});
+        gone = true;
+        return answer({ claims_deleted: 0, claims_flagged: 0 });
+      }
+      if (path === '/v1/evidence/ev-1/deletion')
+        return answer({ can_delete: true, claims_deleted: 0, claims_flagged: 0, missions: 0 });
+      if (path === '/v1/notes/ev-1' && !gone)
+        return answer({ ...note, segments: [], unprocessed_text: null });
+      if (path === '/v1/notes')
+        return answer({ items: gone ? [] : [note], next_cursor: null, total: gone ? 0 : 1 });
+      return invoke(command, args);
+    };
+  `);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Notes', exact: true }).click();
+  await page.locator('.noterow', { hasText: 'Porto call' }).click();
+  await page.getByRole('button', { name: 'Delete note' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Note deleted' })).toBeVisible();
+  await expect(page.getByText('No notes yet')).toBeVisible();
+  const sent = (await calls(page)) as unknown as { args: { method?: string; path?: string } }[];
+  expect(sent.some((c) => c.args.method === 'DELETE' && c.args.path === '/v1/evidence/ev-1')).toBe(
+    true,
+  );
+});

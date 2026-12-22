@@ -60,7 +60,7 @@ export function Questions() {
   useEffect(
     () =>
       subscribe((change) => {
-        if (change.eventType?.startsWith('open_loop.')) load();
+        if (/^(open_loop\.|capture\.deleted$)/.test(change.eventType ?? '')) load();
       }),
     [subscribe, load],
   );

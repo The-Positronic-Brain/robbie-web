@@ -344,3 +344,141 @@ test('a new note does not push a loaded one out of the list', async ({ page }) =
     .toBe(0);
   await expect(page.getByRole('link', { name: /Day 6/ })).toHaveCount(1);
 });
+
+const dialog = (page: Page) => page.getByRole('alertdialog', { name: 'Delete this note?' });
+const remove = (page: Page) => page.getByRole('button', { name: 'Delete note' });
+
+test('deleting a note says what goes with it, then returns to the list without it', async ({
+  page,
+}) => {
+  brain.deletion.set('n-1', { claims_deleted: 2, claims_flagged: 1, missions: 1 });
+  await signIn(page);
+  await visit(page, '/notes');
+  await row(page, 'Porto call').click();
+  await remove(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toContainText('Its text is erased for good, for everybody in Porto.');
+  await expect(dialog(page)).toContainText('2 claims that came only from it are deleted too.');
+  await expect(dialog(page)).toContainText(
+    '1 claim with other sources stays, marked for you to check.',
+  );
+  await expect(dialog(page)).toContainText('It is removed from 1 mission.');
+  await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(remove(page)).toBeFocused();
+  expect(brain.calledWith('DELETE', '/v1/evidence/n-1')).toHaveLength(0);
+
+  await page.keyboard.press('Enter');
+  await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog(page).getByRole('button', { name: 'Delete' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Note deleted' })).toBeVisible();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.locator('.noterow')).toHaveCount(2);
+  await expect(row(page, 'Porto call')).toHaveCount(0);
+  await expect(page.locator('main')).toBeFocused();
+});
+
+test('a personal recording names no organization and applies no other line', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/notes/n-2');
+  await remove(page).click();
+  await expect(dialog(page).locator('p:not([role])')).toHaveText([
+    'Its recording and text are erased for good.',
+  ]);
+});
+
+test('a note that is not theirs to delete has no button', async ({ page }) => {
+  brain.deletion.set('n-1', { can_delete: false });
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await expect(page.getByRole('heading', { name: 'Porto call' })).toBeVisible();
+  await expect
+    .poll(() => brain.calledWith('GET', '/v1/evidence/n-1/deletion').length)
+    .toBeGreaterThan(0);
+  await expect(remove(page)).toHaveCount(0);
+});
+
+test('a refused deletion keeps the note and says why', async ({ page }) => {
+  brain.refuseDeletion = 500;
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await remove(page).click();
+  await dialog(page).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'was not deleted' })).toContainText(
+    'Try again later.',
+  );
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Porto call' })).toBeVisible();
+});
+
+test('a note deleted on another device while open says so and leads back', async ({ page }) => {
+  await signIn(page);
+  await visit(page, '/notes/n-1');
+  await expect(page.getByText('The Porto printer can do it')).toBeVisible();
+  await remove(page).click();
+  await page.waitForTimeout(300);
+  brain.notes = brain.notes.filter((n) => n.id !== 'n-1');
+  brain.announce('evidence.deleted');
+  await expect(page.getByText('This note was deleted')).toBeVisible();
+  await expect(page.getByText('The Porto printer can do it')).toHaveCount(0);
+  await expect(dialog(page)).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to notes' }).click();
+  await expect(page.locator('.noterow')).toHaveCount(2);
+});
+
+test('a deletion elsewhere drops rows already loaded further down', async ({ page }) => {
+  brain.pageSize = 2;
+  await signIn(page);
+  await visit(page, '/notes');
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.locator('.noterow')).toHaveCount(3);
+  await page.waitForTimeout(300);
+  brain.notes = brain.notes.filter((n) => n.id !== 'n-3');
+  brain.announce('capture.deleted');
+  await expect(page.locator('.noterow')).toHaveCount(2);
+});
+
+test('a claim doubted by a deleted source says so in words', async ({ page }) => {
+  brain.queue = [
+    {
+      id: 'c-1',
+      space_id: 's-porto',
+      statement: 'The Porto printer can do it',
+      claim_type: 'fact',
+      review_state: 'accepted',
+      version: 1,
+      needs_review_reason: 'source_deleted',
+      needs_review_since: '2026-12-01T10:00:00Z',
+    },
+  ];
+  await signIn(page);
+  await visit(page, '/review');
+  await expect(page.getByText('One of its sources was deleted.')).toBeVisible();
+});
+
+for (const [screen, path, read] of [
+  ['the graph', '/graph', '/v1/graph'],
+  ['missions', '/missions', '/v1/missions'],
+  ['a mission', `/missions/${PORTO}`, `/v1/missions/${PORTO}`],
+  ['entities', '/entities', '/v1/entities'],
+  ['search', '/search', '/v1/search'],
+] as const) {
+  test(`${screen} is read again when a note is deleted elsewhere`, async ({ page }) => {
+    await signIn(page);
+    await visit(page, path);
+    const reads = () => brain.calls.filter((c) => c.path === read).length;
+    if (path === '/search') {
+      await page.getByRole('textbox', { name: 'Search captured evidence' }).fill('printer');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+    }
+    await expect.poll(reads).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const before = reads();
+    brain.announce('evidence.deleted');
+    await expect.poll(reads).toBeGreaterThan(before);
+  });
+}

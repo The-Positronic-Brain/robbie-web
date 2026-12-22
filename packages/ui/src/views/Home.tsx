@@ -136,7 +136,7 @@ export function Home() {
       subscribe((change) => {
         const type = change.eventType ?? '';
         if (type.startsWith('claim.')) loadReview();
-        if (type.startsWith('mission.') || type.startsWith('open_loop.')) loadMissions();
+        if (type === 'capture.deleted' || /^(mission|open_loop)\./.test(type)) loadMissions();
         if (type.startsWith('capture.')) loadNotes();
         if (type === 'notification.created') loadUnread();
       }),

@@ -1,3 +1,4 @@
+import { doubtWords } from '../note-deletion';
 import { Swords, TriangleAlert } from 'lucide-react';
 import { SpaceTag } from './Spaces';
 import { Wording } from './Wording';
@@ -60,7 +61,7 @@ export function Claim({
       {claim.needs_review_reason ? (
         // Never hidden and never abbreviated: this sentence is the entire reason the claim is
         // in front of the reader.
-        <p className="review-note">{claim.needs_review_reason}</p>
+        <p className="review-note">{doubtWords(claim.needs_review_reason)}</p>
       ) : null}
 
       <div className="apparatus">

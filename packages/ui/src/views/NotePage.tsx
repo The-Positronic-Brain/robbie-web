@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import type { NoteDetail } from '@robbie-brain/sdk';
 import { useClient, useSession } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
+import { DeleteNote } from '../components/DeleteNote';
 import { useHousehold } from '../components/Household';
 import { NoteMissionsPanel } from '../components/NoteMissionsPanel';
 import { SpaceTag } from '../components/Spaces';
@@ -26,8 +27,16 @@ function OneNote({ noteId }: { noteId: string }) {
   const [note, setNote] = useState<NoteDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
 
+  /** Another device deleted a note while this one was open. */
+  const [deletion, setDeletion] = useState(false);
+  const deletingHere = useRef(false);
+  const onDeleting = useCallback((value: boolean) => {
+    deletingHere.current = value;
+  }, []);
+
   const latest = useLatest();
   const load = useCallback(() => {
+    if (deletingHere.current) return;
     const current = latest();
     client
       .note(noteId)
@@ -48,6 +57,8 @@ function OneNote({ noteId }: { noteId: string }) {
     () =>
       subscribe((change) => {
         const type = change.eventType ?? '';
+        if (deletingHere.current) return;
+        if (type === 'capture.deleted') setDeletion(true);
         if (type.startsWith('capture.') || type.startsWith('claim.')) load();
       }),
     [subscribe, load],
@@ -69,7 +80,9 @@ function OneNote({ noteId }: { noteId: string }) {
     return (
       <div className="stack">
         {crumb}
-        {isMissingRoute(error) ? (
+        {isMissingRoute(error) && deletion ? (
+          <WasDeleted />
+        ) : isMissingRoute(error) ? (
           <Empty title="This note is not available">It may have been removed.</Empty>
         ) : (
           <ErrorNote error={error} />
@@ -98,7 +111,27 @@ function OneNote({ noteId }: { noteId: string }) {
       <ErrorNote error={error} />
       {note.kind === 'audio' ? <Recording note={note} onChanged={load} /> : <Words note={note} />}
       <NoteMissionsPanel noteId={note.id} spaceId={note.space_id} onGone={load} />
+      <DeleteNote
+        noteId={note.id}
+        audio={note.kind === 'audio'}
+        spaceId={note.space_id}
+        onDeleting={onDeleting}
+      />
     </>
+  );
+}
+
+function WasDeleted() {
+  const back = useRef<HTMLAnchorElement>(null);
+  useEffect(() => back.current?.focus(), []);
+  return (
+    <div role="alert">
+      <Empty title="This note was deleted">
+        <Link ref={back} to="/notes">
+          Back to notes
+        </Link>
+      </Empty>
+    </div>
   );
 }
 

@@ -1,6 +1,11 @@
 import { listen } from '@tauri-apps/api/event';
 import { RobbieClient, RobbieError } from '@robbie-brain/sdk';
-import { SignOutIncomplete, type ChangeNotification, type SessionAdapter } from '@robbie-brain/ui';
+import {
+  rememberTransport,
+  SignOutIncomplete,
+  type ChangeNotification,
+  type SessionAdapter,
+} from '@robbie-brain/ui';
 import { bridge, type SessionStatus, type SignInOutcome } from './bridge';
 import { bindSession, sessionOf } from './client-session';
 import { desktopVoiceTransport } from './desktop-voice';
@@ -53,16 +58,18 @@ const servers = new WeakMap<RobbieClient, string>();
 function clientFor(status: SessionStatus, onExpired: () => void): RobbieClient | null {
   const { connected, base_url: baseUrl, organization_id: organizationId, session } = status;
   if (!connected || !baseUrl || !organizationId) return null;
+  const fetchImpl = bridgeFetch(session, onExpired);
   const client = bindSession(
     new RobbieClient({
       // Only the origin is used, to turn paths into absolute URLs. The request itself is made
       // by the Rust side against the server it holds credentials for.
       baseUrl,
       organizationId,
-      fetchImpl: bridgeFetch(session, onExpired),
+      fetchImpl,
     }),
     session,
   );
+  rememberTransport(client, fetchImpl);
   servers.set(client, baseUrl);
   return client;
 }

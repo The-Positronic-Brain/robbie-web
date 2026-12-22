@@ -4605,3 +4605,61 @@ h2.space__name {
     height: max(440px, calc(100dvh - 260px));
   }
 }
+
+/* Deleting a note: set apart from everything else on it. */
+.deletenote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-top: var(--s6);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--line);
+}
+
+.confirm--modal {
+  width: min(28rem, calc(100vw - 32px));
+  margin: auto;
+  padding: var(--s5);
+  color: inherit;
+  background: var(--surface);
+}
+
+.confirm--modal:not([open]) {
+  display: none;
+}
+
+.confirm--modal::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.confirm--modal .confirm__title {
+  font-size: 18px;
+}
+
+.confirm--modal .row {
+  justify-content: flex-end;
+  margin-top: var(--s2);
+}
+
+.said {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(var(--s5) + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+}
+
+.said:empty {
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}

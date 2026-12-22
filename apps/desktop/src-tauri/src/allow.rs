@@ -21,6 +21,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/notes",
             "/v1/notes/{}",
             "/v1/evidence/{}/missions",
+            "/v1/evidence/{}/deletion",
             "/v1/mission-suggestions",
             "/v1/claims/review-queue",
             "/v1/claims/{}/provenance",
@@ -78,7 +79,14 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     ("PUT", &["/v1/attention/preferences"]),
-    ("DELETE", &["/v1/spaces/{}/members/{}", "/v1/devices/{}"]),
+    (
+        "DELETE",
+        &[
+            "/v1/spaces/{}/members/{}",
+            "/v1/devices/{}",
+            "/v1/evidence/{}",
+        ],
+    ),
 ];
 
 /// The method to send, when this request is one the interface makes. `path` is the path of the
@@ -177,6 +185,17 @@ mod tests {
             assert_eq!(allowed("POST", path), Some(Method::POST), "{path}");
         }
         assert_eq!(allowed("DELETE", "/v1/notes/n-1"), None);
+    }
+
+    #[test]
+    fn a_note_can_be_deleted() {
+        assert_eq!(
+            allowed("GET", "/v1/evidence/e-1/deletion"),
+            Some(Method::GET)
+        );
+        assert_eq!(allowed("DELETE", "/v1/evidence/e-1"), Some(Method::DELETE));
+        assert_eq!(allowed("DELETE", "/v1/evidence/e-1/content"), None);
+        assert_eq!(allowed("DELETE", "/v1/evidence"), None);
     }
 
     #[test]

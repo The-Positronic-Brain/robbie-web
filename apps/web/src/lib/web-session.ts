@@ -1,6 +1,7 @@
 import { RobbieClient } from '@robbie-brain/sdk';
 import {
   endSession,
+  rememberTransport,
   signInWithPassword,
   signInWithSetupCode,
   type ChangeNotification,
@@ -43,13 +44,18 @@ const watching =
     return response;
   };
 
-const clientFor = (session: StoredSession, onExpired: () => void) =>
-  new RobbieClient({
-    baseUrl: window.location.origin,
-    token: session.token,
-    organizationId: session.organizationId,
-    fetchImpl: watching(onExpired),
-  });
+const clientFor = (session: StoredSession, onExpired: () => void) => {
+  const fetchImpl = watching(onExpired);
+  return rememberTransport(
+    new RobbieClient({
+      baseUrl: window.location.origin,
+      token: session.token,
+      organizationId: session.organizationId,
+      fetchImpl,
+    }),
+    fetchImpl,
+  );
+};
 
 function keep(session: StoredSession, onExpired: () => void): RobbieClient {
   try {

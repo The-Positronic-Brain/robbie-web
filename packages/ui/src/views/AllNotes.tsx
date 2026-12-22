@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { NoteList } from '@robbie-brain/sdk';
 import { FileText, FileX, Mic, PenLine } from 'lucide-react';
@@ -65,14 +65,30 @@ export function AllNotes() {
   // A changed filter starts over, so rows of the previous one never sit under the new one.
   useEffect(() => setList(null), [read]);
 
+  /** A note was deleted, maybe one further down: every loaded row has to be read again. */
+  const dropped = useRef(false);
+  const loaded = useRef(0);
+  loaded.current = list?.items.length ?? 0;
   const refresh = useCallback(() => {
     if (!scope) return;
     const current = latest();
-    read()
+    const again = dropped.current;
+    const upTo = async (rows: number) => {
+      let page = await read();
+      const items = [...page.items];
+      while (page.next_cursor && items.length < rows) {
+        page = await read(page.next_cursor);
+        items.push(...page.items);
+      }
+      return { ...page, items };
+    };
+    (again ? upTo(loaded.current) : read())
       .then((first) => {
         if (!current()) return;
+        dropped.current = false;
         setError(null);
         setList((old) => {
+          if (again) return first;
           const older = old && olderThanPage(old.items, first.items, first.next_cursor !== null);
           if (!old || !older || older.length === 0) return first;
           return { ...old, total: first.total, items: [...first.items, ...older] };
@@ -107,6 +123,7 @@ export function AllNotes() {
     () =>
       subscribe((change) => {
         const type = change.eventType ?? '';
+        if (type === 'capture.deleted') dropped.current = true;
         if (type.startsWith('capture.') || type.startsWith('claim.')) refresh();
       }),
     [subscribe, refresh],

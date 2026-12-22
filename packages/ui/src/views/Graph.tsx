@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { BeliefGraphView, ReviewQueueClaim } from '@robbie-brain/sdk';
 import { RotateCcw } from 'lucide-react';
+import { useNoteDeleted } from '../hooks';
 import { useClient, useSession } from '../session';
 import { OrganizationDot } from '../components/Spaces';
 import { ALL, colourSlot, graphScope, orderSpaces } from '../organizations.ts';
@@ -98,6 +99,7 @@ export function Graph() {
   }, [client, scope, spaceIds, round]);
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
+  useNoteDeleted(reload);
 
   return (
     <>

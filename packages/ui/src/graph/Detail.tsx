@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { doubtWords } from '../note-deletion';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ClaimProvenanceView, ReviewQueueClaim } from '@robbie-brain/sdk';
 import { ArrowUpRight, Focus, Minus, Plus, X } from 'lucide-react';
+import { useNoteDeleted } from '../hooks';
 import { useClient } from '../session';
 import { ErrorNote } from '../components/Bits';
 import { ReviewActions } from '../views/Review';
@@ -60,6 +62,10 @@ export function Detail({
   const [provenance, setProvenance] = useState<ClaimProvenanceView | null>(null);
   const [error, setError] = useState<unknown>(null);
 
+  // A deleted note may have been quoted here: read the provenance again.
+  const [round, setRound] = useState(0);
+  useNoteDeleted(useCallback(() => setRound((n) => n + 1), []));
+
   useEffect(() => {
     setProvenance(null);
     setError(null);
@@ -72,7 +78,7 @@ export function Detail({
     return () => {
       current = false;
     };
-  }, [client, spaceIds, node.id, node.kind]);
+  }, [client, spaceIds, node.id, node.kind, round]);
 
   const connections = useMemo(
     () =>
@@ -191,7 +197,7 @@ export function Detail({
                 <Wording old={queueItem.correction_of.statement} proposed={queueItem.statement} />
               ) : null}
               {provenance?.claim.needs_review_reason ? (
-                <p className="review-note">{provenance.claim.needs_review_reason}</p>
+                <p className="review-note">{doubtWords(provenance.claim.needs_review_reason)}</p>
               ) : null}
               {provenance && provenance.support.length > 0 ? (
                 <>

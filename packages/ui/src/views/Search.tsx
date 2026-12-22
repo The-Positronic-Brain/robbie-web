@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from 'react';
-import { useLatest } from '../hooks';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useLatest, useNoteDeleted } from '../hooks';
 import { SpaceFilter, SpaceTag, useViewScope } from '../components/Spaces';
 import type { SearchResponse } from '@robbie-brain/sdk';
 import { useClient } from '../session';
@@ -16,9 +16,27 @@ export function Search() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  /** The words of the results on screen. */
+  const asked = useRef('');
+  // A deleted note leaves the results at once; the same search is made again.
+  useNoteDeleted(
+    useCallback(() => {
+      if (!asked.current) return;
+      const current = latest();
+      setResults(null);
+      client
+        .search({ query: asked.current, space_ids: view.ids, limit: 20 })
+        .then((response) => {
+          if (current()) setResults(response);
+        })
+        .catch(setError);
+    }, [client, view.ids.join(','), latest]),
+  );
+
   // Results belong to the scope they were asked in.
   useEffect(() => {
     latest();
+    asked.current = '';
     setResults(null);
     setBusy(false);
   }, [view.scope, latest]);
@@ -46,6 +64,7 @@ export function Search() {
           setBusy(true);
           setError(null);
           const current = latest();
+          asked.current = query;
           client
             // Scope is explicit on every query (§3.6). There is no "everything" option in
             // this UI because there is none in the API.
