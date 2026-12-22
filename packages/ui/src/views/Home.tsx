@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { AudioEvidence, MissionListItem } from '@robbie-brain/sdk';
+import type { MissionListItem } from '@robbie-brain/sdk';
 import {
   Bell,
   BookOpen,
@@ -25,6 +25,8 @@ import { Loading } from '../components/Bits';
 import { isAdministrator, organizationRole } from '../access';
 import { Destination, SpaceTag, useDestination } from '../components/Spaces';
 import { useKeptRecording, KeptRecording } from '../components/KeptRecording';
+import { useHousehold } from '../components/Household';
+import { SuggestionsRow } from './Suggestions';
 import { formatDuration, pickMediaType, useRecorder, type RecordedAudio } from '../voice';
 import {
   BrandMark,
@@ -70,7 +72,9 @@ export function Home() {
     status: 'loading',
   });
   const [missions, setMissions] = useState<Read<MissionListItem[]>>({ status: 'loading' });
-  const [notes, setNotes] = useState<Read<AudioEvidence[]>>({ status: 'loading' });
+  const household = useHousehold();
+  const [notes, setNotes] = useState<Read<SpineItem[]>>({ status: 'loading' });
+  const [noteTotal, setNoteTotal] = useState(0);
   const [unread, setUnread] = useState<Read<number>>({ status: 'loading' });
 
   const loadReview = useCallback(() => {
@@ -95,11 +99,24 @@ export function Home() {
 
   const loadNotes = useCallback(() => {
     if (spaceIds.length === 0) return setNotes({ status: 'ok', value: [] });
-    client
-      .listVoiceNotes(spaceIds)
-      .then(({ items }) => setNotes({ status: 'ok', value: items }))
+    if (household === null) return;
+    const read: Promise<[SpineItem[], number]> = household
+      ? client
+          .listNotes(spaceIds, { limit: 100 })
+          .then(({ items, total }) => [
+            items.map((n) => ({ ...n, occurred_at: n.captured_at })),
+            total,
+          ])
+      : client
+          .listVoiceNotes(spaceIds)
+          .then(({ items }) => [items.map((n) => ({ ...n, kind: 'audio' })), items.length]);
+    read
+      .then(([value, total]) => {
+        setNotes({ status: 'ok', value });
+        setNoteTotal(total);
+      })
       .catch(() => setNotes({ status: 'error' }));
-  }, [client, spaceKey]);
+  }, [client, spaceKey, household]);
 
   const loadUnread = useCallback(() => {
     client
@@ -237,7 +254,9 @@ export function Home() {
 
           <MissionStrip read={missions} retry={loadMissions} />
 
-          <Spine read={notes} retry={loadNotes} />
+          <SuggestionsRow />
+
+          <Spine read={notes} total={noteTotal} all={household === true} retry={loadNotes} />
         </div>
 
         <aside className="home__side" aria-label="Capture">
@@ -562,7 +581,34 @@ const STAGE_WORDS: Record<NoteStage, string> = {
   failed: 'Transcription failed',
 };
 
-function Spine({ read, retry }: { read: Read<AudioEvidence[]>; retry: () => void }) {
+/** A row of the spine, from either list. */
+interface SpineItem {
+  id: string;
+  space_id: string;
+  kind: string;
+  title: string | null;
+  occurred_at?: string | null;
+  created_at: string;
+  duration_ms: number | null;
+  ingest_state: string;
+  transcript_edited_at?: string | null;
+  speaker_count?: number | null;
+  diarization_unavailable?: boolean;
+  ingest_error?: string | null;
+}
+
+function Spine({
+  read,
+  total,
+  all,
+  retry,
+}: {
+  read: Read<SpineItem[]>;
+  total: number;
+  /** Written notes too, and each has its own page. */
+  all: boolean;
+  retry: () => void;
+}) {
   const notes = read.status === 'ok' ? read.value.slice(0, SPINE_LIMIT) : [];
   const days = useMemo(() => groupByDay(notes, (n) => n.occurred_at ?? n.created_at), [notes]);
 
@@ -571,12 +617,10 @@ function Spine({ read, retry }: { read: Read<AudioEvidence[]>; retry: () => void
       <div className="home__title-row">
         <h2 id="notes-title">
           Notes
-          {read.status === 'ok' && read.value.length > 0 ? (
-            <span className="home__count">{read.value.length}</span>
-          ) : null}
+          {read.status === 'ok' && total > 0 ? <span className="home__count">{total}</span> : null}
         </h2>
-        <Link className="home__more" to="/voice">
-          All voice notes
+        <Link className="home__more" to={all ? '/notes' : '/voice'}>
+          {all ? 'All notes' : 'All voice notes'}
         </Link>
       </div>
 
@@ -611,7 +655,7 @@ function Spine({ read, retry }: { read: Read<AudioEvidence[]>; retry: () => void
               <h3 className="spine__daymark">{day}</h3>
               <ol>
                 {items.map((note) => (
-                  <SpineNote key={note.id} note={note} />
+                  <SpineNote key={note.id} note={note} all={all} />
                 ))}
               </ol>
             </li>
@@ -622,7 +666,8 @@ function Spine({ read, retry }: { read: Read<AudioEvidence[]>; retry: () => void
   );
 }
 
-function SpineNote({ note }: { note: AudioEvidence }) {
+function SpineNote({ note, all }: { note: SpineItem; all: boolean }) {
+  const audio = note.kind === 'audio';
   const stage = noteStage(note.ingest_state);
   const corrected = Boolean(note.transcript_edited_at);
   const title = note.title?.trim() || 'Untitled note';
@@ -631,13 +676,16 @@ function SpineNote({ note }: { note: AudioEvidence }) {
 
   return (
     <li className="spine__note">
-      <Link className="spine__link" to={`/voice?open=${encodeURIComponent(note.id)}`}>
+      <Link
+        className="spine__link"
+        to={all ? `/notes/${note.id}` : `/voice?open=${encodeURIComponent(note.id)}`}
+      >
         <span className="spine__node">
           <Glyph
             shape="hexagon"
             outline={STAGE_OUTLINE[stage]}
             tone={STAGE_TONE[stage]}
-            icon={stage === 'failed' ? FileX : Mic}
+            icon={stage === 'failed' ? FileX : audio ? Mic : FileText}
             filled={stage === 'ready'}
             corrected={corrected}
             size={34}
@@ -651,10 +699,16 @@ function SpineNote({ note }: { note: AudioEvidence }) {
             </time>
           </span>
           <span className="spine__meta">
-            <span>{formatDuration(note.duration_ms ?? 0)}</span>
+            {audio ? <span>{formatDuration(note.duration_ms ?? 0)}</span> : null}
             <SpaceTag spaceId={note.space_id} />
             {stage !== 'ready' ? (
-              <span className={`spine__stage spine__stage--${stage}`}>{STAGE_WORDS[stage]}</span>
+              <span className={`spine__stage spine__stage--${stage}`}>
+                {audio
+                  ? STAGE_WORDS[stage]
+                  : stage === 'failed'
+                    ? 'Failed'
+                    : 'Still being processed'}
+              </span>
             ) : null}
             {voices > 1 ? <span className="tag">{voices} voices</span> : null}
             {corrected ? <span className="tag tag--gold">Corrected</span> : null}

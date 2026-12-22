@@ -13,13 +13,16 @@ import {
   Mission,
   Missions,
   NavItem,
-  Notes,
+  NotesRoute,
+  NotesNavItems,
+  NotePage,
+  Suggestions,
   Questions,
   Review,
   Search,
   SessionProvider,
   SideNav,
-  VoiceNotes,
+  VoiceRoute,
   useReviewCount,
   useSession,
   useUnreadCount,
@@ -59,8 +62,10 @@ function Workspace() {
             <Route path="/questions" element={<Questions />} />
             <Route path="/missions/:missionId" element={<Mission />} />
             <Route path="/review" element={<Review />} />
-            <Route path="/voice" element={<VoiceNotes />} />
-            <Route path="/notes" element={<Notes />} />
+            <Route path="/voice" element={<VoiceRoute />} />
+            <Route path="/notes" element={<NotesRoute />} />
+            <Route path="/notes/:noteId" element={<NotePage />} />
+            <Route path="/suggestions" element={<Suggestions />} />
             <Route path="/search" element={<Search />} />
             <Route path="/inbox" element={<Attention />} />
             <Route path="/graph" element={<Graph />} />
@@ -93,8 +98,7 @@ function Sidebar() {
 
       <p className="zone">Notes</p>
       <div className="nav">
-        <NavItem to="/voice" icon="voice" label="Voice notes" />
-        <NavItem to="/notes" icon="notes" label="Text notes" />
+        <NotesNavItems />
       </div>
 
       <p className="zone">What Robbie knows</p>

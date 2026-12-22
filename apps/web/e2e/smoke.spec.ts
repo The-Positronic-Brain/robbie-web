@@ -89,10 +89,14 @@ test('voice notes offer a recorder and say a note is saved before it is transcri
 }) => {
   await signIn(page);
   await nav(page)
-    .getByRole('link', { name: /voice notes/i })
+    .getByRole('link', { name: /^(voice )?notes$/i })
+    .first()
     .click();
 
-  await expect(page.getByRole('heading', { name: 'Voice notes' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /notes$/i })).toBeVisible();
+  // A server with the unified view keeps the recorder one step away.
+  const record = page.getByRole('button', { name: 'Record', exact: true });
+  if (await record.isVisible()) await record.click();
   // The one large target on the screen, and the only one that starts a recording.
   await expect(page.getByRole('button', { name: /start recording/i })).toBeVisible();
 

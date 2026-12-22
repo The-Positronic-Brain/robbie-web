@@ -13,13 +13,16 @@ import {
   Mission,
   Missions,
   NavItem,
-  Notes,
+  NotesRoute,
+  NotesNavItems,
+  NotePage,
+  Suggestions,
   Questions,
   Review,
   Search,
   SessionProvider,
   SideNav,
-  VoiceNotes,
+  VoiceRoute,
   useReviewCount,
   useSession,
   useUnreadCount,
@@ -62,8 +65,10 @@ function Workspace() {
             <Route path="/inbox" element={<Attention />} />
             <Route path="/missions/:missionId" element={<Mission />} />
             <Route path="/review" element={<Review />} />
-            <Route path="/voice" element={<VoiceNotes />} />
-            <Route path="/notes" element={<Notes />} />
+            <Route path="/voice" element={<VoiceRoute />} />
+            <Route path="/notes" element={<NotesRoute />} />
+            <Route path="/notes/:noteId" element={<NotePage />} />
+            <Route path="/suggestions" element={<Suggestions />} />
             <Route path="/search" element={<Search />} />
             <Route path="/graph" element={<Graph />} />
             <Route path="/entities" element={<Entities />} />
@@ -102,8 +107,7 @@ function Sidebar() {
         <NavItem to="/questions" icon="questions" label="Open questions" />
         <NavItem to="/missions" icon="missions" label="Missions" />
         <NavItem to="/inbox" icon="inbox" label="Inbox" count={unread} />
-        <NavItem to="/voice" icon="voice" label="Voice notes" />
-        <NavItem to="/notes" icon="notes" label="Text notes" />
+        <NotesNavItems />
         <NavItem to="/search" icon="search" label="Search" />
         <NavItem to="/graph" icon="graph" label="Belief map" />
         <NavItem to="/entities" icon="entities" label="Entities" />

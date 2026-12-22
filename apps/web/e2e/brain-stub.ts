@@ -22,6 +22,24 @@ interface StubSpace {
   members: Record<string, 'owner' | 'editor' | 'contributor' | 'reader'>;
 }
 
+export interface StubNote {
+  id: string;
+  space_id: string;
+  kind: 'audio' | 'text';
+  title: string;
+  /** The redacted text; null while it has not been scanned. */
+  text: string | null;
+  raw?: string;
+  ingest_state?: string;
+  at: string;
+  claims?: { proposed?: number; accepted?: number; in_doubt?: number };
+}
+
+const ENTITIES = [
+  { id: 'ent-1', name: 'Halcyon', kind: 'organization' },
+  { id: 'ent-2', name: 'Meridian', kind: 'project' },
+];
+
 export interface Call {
   method: string;
   path: string;
@@ -73,10 +91,22 @@ export class BrainStub {
     { space_id: 's-porto', title: 'Porto launch' },
   ];
   voiceNotes: Record<string, unknown>[] = [];
+  pageSize = 100;
   calls: Call[] = [];
   sessions = new Map<string, string>();
   codes = new Map<string, string>();
   throttle = false;
+  /** A server with the unified notes and mission links; without it those routes are 404. */
+  household = false;
+  notes: StubNote[] = [];
+  /** `${missionId} ${noteId}` of what a person linked, and of what they refused. */
+  links = new Set<string>();
+  refused = new Set<string>();
+  suggestions: { note: string; mission: string }[] = [];
+  /** Pages of suggestions that come back empty before the one with them. */
+  emptyPages = 0;
+  dismissConflicts = false;
+  about: Record<string, string[]> = {};
   private issued = 0;
 
   /** As if an administrator disabled the account, or the session ran out. */
@@ -143,6 +173,196 @@ export class BrainStub {
           role: space.members[user.id],
         })),
     };
+  }
+
+  private noteRow(note: StubNote) {
+    return {
+      id: note.id,
+      space_id: note.space_id,
+      kind: note.kind,
+      source_type: 'user',
+      title: note.title,
+      title_is_auto: false,
+      preview: note.text,
+      captured_at: note.at,
+      created_at: note.at,
+      ingest_state: note.ingest_state ?? 'indexed',
+      duration_ms: note.kind === 'audio' ? 4000 : null,
+      mission_id: null,
+      transcript_edited_at: null,
+      claims: { proposed: 0, accepted: 0, in_doubt: 0, ...note.claims },
+    };
+  }
+
+  private brief(note: StubNote) {
+    return { evidence_id: note.id, title: note.title, kind: note.kind, created_at: note.at };
+  }
+
+  private mission(id: string) {
+    const at = this.missions.findIndex((m, i) => `m-${i}-${m.space_id}` === id);
+    return this.missions[at] ? { id, ...this.missions[at] } : undefined;
+  }
+
+  private householdAnswer(
+    path: string,
+    method: string,
+    url: URL,
+    body: Record<string, unknown> | null,
+    mine: StubSpace[],
+  ): { status: number; body?: unknown } | null {
+    const asked = (url.searchParams.get('space_ids') ?? '').split(',');
+    const readable = (space: string) => mine.some((s) => s.id === space);
+    const suggested = () =>
+      this.suggestions.filter(
+        ({ note, mission }) =>
+          !this.links.has(`${mission} ${note}`) && !this.refused.has(`${mission} ${note}`),
+      );
+    const reason = { kind: 'name', terms: ['Porto'], entity: null, claim: null };
+    const ok = (value: unknown) => ({ status: 200, body: value });
+
+    if (path === '/v1/notes') {
+      const kind = url.searchParams.get('kind');
+      const q = url.searchParams.get('q')?.toLowerCase();
+      const all = this.notes.filter(
+        (n) =>
+          asked.includes(n.space_id) &&
+          readable(n.space_id) &&
+          (!kind || n.kind === kind) &&
+          (!q || `${n.title} ${n.text}`.toLowerCase().includes(q)),
+      );
+      const from = Number(url.searchParams.get('cursor') ?? 0);
+      const to = from + Math.min(Number(url.searchParams.get('limit') ?? 50), this.pageSize);
+      return ok({
+        items: all.slice(from, to).map((n) => this.noteRow(n)),
+        next_cursor: to < all.length ? String(to) : null,
+        total: all.length,
+      });
+    }
+    const one = path.match(/^\/v1\/notes\/([^/]+)$/);
+    if (one) {
+      const note = this.notes.find((n) => n.id === one[1] && readable(n.space_id));
+      if (!note) return { status: 404, body: { title: 'Not Found', status: 404 } };
+      const segmented = note.ingest_state === undefined;
+      return ok({
+        ...this.noteRow(note),
+        segments: segmented
+          ? [{ id: 'seg-1', ordinal: 0, content: note.text ?? note.raw, heading_path: null }]
+          : [],
+        unprocessed_text: segmented ? null : (note.raw ?? null),
+      });
+    }
+    const of = path.match(/^\/v1\/evidence\/([^/]+)\/missions$/);
+    if (of) {
+      const id = of[1]!;
+      return ok({
+        evidence_id: id,
+        confirmed: [...this.links]
+          .map((pair) => pair.split(' '))
+          .filter(([, note]) => note === id)
+          .map(([mission]) => ({
+            mission_id: mission,
+            title: this.mission(mission!)!.title,
+            state: 'active',
+          })),
+        suggested: suggested()
+          .filter((s) => s.note === id)
+          .map((s) => ({
+            mission_id: s.mission,
+            title: this.mission(s.mission)!.title,
+            state: 'active',
+            reason,
+          })),
+      });
+    }
+    if (path === '/v1/mission-suggestions') {
+      const page = Number(url.searchParams.get('cursor') ?? 0);
+      if (page < this.emptyPages) return ok({ items: [], next_cursor: String(page + 1) });
+      const items = this.notes
+        .filter((n) => asked.includes(n.space_id))
+        .flatMap((n) => {
+          const missions = suggested()
+            .filter((s) => s.note === n.id)
+            .map((s) => ({
+              mission_id: s.mission,
+              title: this.mission(s.mission)!.title,
+              state: 'active',
+              reason,
+            }));
+          return missions.length
+            ? [{ ...this.brief(n), space_id: n.space_id, excerpt: n.text ?? '', missions }]
+            : [];
+        });
+      return ok({ items, next_cursor: null });
+    }
+    const decision = path.match(/^\/v1\/missions\/([^/]+)\/notes(?:\/([^/]+)\/(unlink|dismiss))?$/);
+    if (decision && method === 'POST') {
+      const [, mission, inPath, verb] = decision;
+      const note = inPath ?? String(body?.evidence_id);
+      const pair = `${mission} ${note}`;
+      if (verb === 'dismiss' && this.dismissConflicts) {
+        this.links.add(pair);
+        return { status: 409, body: { title: 'Conflict', status: 409 } };
+      }
+      if (!verb) {
+        this.links.add(pair);
+        this.refused.delete(pair);
+      } else {
+        this.links.delete(pair);
+        this.refused.add(pair);
+      }
+      return ok({ mission_id: mission, evidence_id: note, linked: !verb, status: 'accepted' });
+    }
+    const about = path.match(/^\/v1\/missions\/([^/]+)\/entities$/);
+    if (about) {
+      this.about[about[1]!] = body?.entity_ids as string[];
+      return ok({ mission_id: about[1], entity_ids: body?.entity_ids, status: 'accepted' });
+    }
+    if (path === '/v1/entities') {
+      return ok({ items: ENTITIES, truncated: false });
+    }
+    if (path.endsWith('/timeline')) return ok({ items: [] });
+    const snapshot = path.match(/^\/v1\/missions\/(m-[^/]+)$/);
+    if (snapshot && method === 'GET') {
+      const mission = this.mission(snapshot[1]!)!;
+      const note = (id: string) => this.notes.find((n) => n.id === id)!;
+      const linked = [...this.links]
+        .map((pair) => pair.split(' '))
+        .filter(([m]) => m === mission.id)
+        .map(([, id]) => ({
+          ...this.brief(note(id!)),
+          linked_at: STAMP,
+          linked_by: null,
+          claims: [],
+        }));
+      return ok({
+        mission: {
+          id: mission.id,
+          space_id: mission.space_id,
+          title: mission.title,
+          objective: 'Ship it',
+          definition_of_done: null,
+          state: 'active',
+          state_reason: null,
+        },
+        version: 1,
+        revision: 2,
+        open_loops: [],
+        recent_decisions: [],
+        verified_claims: [],
+        claims_needing_review: [],
+        open_contradictions: [],
+        artifacts: [],
+        linked_notes: linked,
+        linked_note_count: linked.length,
+        suggested_notes: suggested()
+          .filter((s) => s.mission === mission.id)
+          .map((s) => ({ ...this.brief(note(s.note)), reason })),
+        entities: ENTITIES.filter((e) => this.about[mission.id]?.includes(e.id)).map(
+          ({ id, name, kind }) => ({ id, name, kind }),
+        ),
+      });
+    }
+    return null;
   }
 
   private async answer(route: Route): Promise<void> {
@@ -285,15 +505,21 @@ export class BrainStub {
       return send(204);
     }
 
+    if (this.household) {
+      const answered = this.householdAnswer(path, method, url, body, mine);
+      if (answered) return send(answered.status, answered.body);
+    }
+
     if (path === '/v1/captures') {
       return send(201, { evidence_id: 'ev-1', status: 'received' });
     }
     if (path === '/v1/missions' && method === 'GET') {
       return send(200, {
         items: this.missions
+          .map((m, i) => ({ ...m, at: i }))
           .filter((m) => asked.includes(m.space_id) && mine.some((s) => s.id === m.space_id))
-          .map((m, i) => ({
-            id: `m-${i}-${m.space_id}`,
+          .map((m) => ({
+            id: `m-${m.at}-${m.space_id}`,
             space_id: m.space_id,
             title: m.title,
             objective: 'Ship it',

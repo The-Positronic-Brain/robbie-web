@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useClient } from '../session';
 import { Claim } from '../components/Claim';
+import { MissionNotes } from '../components/MissionNotes';
 import { Empty, ErrorNote, Loading, Panel, Revision } from '../components/Bits';
 import { Glyph, type GlyphShape, type GlyphTone } from '../components/Glyph';
 import { eventWords, missionMoves, missionStateLabel, type MissionMove } from '../home';
@@ -177,6 +178,8 @@ export function Mission() {
           </div>
         )}
       </Panel>
+
+      <MissionNotes snapshot={snapshot} onChanged={load} />
 
       {snapshot.recent_decisions.length > 0 ? (
         <Panel title="Decisions" count={snapshot.recent_decisions.length}>

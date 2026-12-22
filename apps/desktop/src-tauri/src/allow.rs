@@ -18,6 +18,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/missions",
             "/v1/missions/{}",
             "/v1/missions/{}/timeline",
+            "/v1/notes",
+            "/v1/notes/{}",
+            "/v1/evidence/{}/missions",
+            "/v1/mission-suggestions",
             "/v1/claims/review-queue",
             "/v1/claims/{}/provenance",
             "/v1/graph",
@@ -41,6 +45,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/spaces/{}/leave",
             "/v1/missions",
             "/v1/missions/{}/transitions",
+            "/v1/missions/{}/notes",
+            "/v1/missions/{}/notes/{}/unlink",
+            "/v1/missions/{}/notes/{}/dismiss",
+            "/v1/missions/{}/entities",
             "/v1/claims/proposals",
             "/v1/claims/{}/accept",
             "/v1/claims/{}/correct",
@@ -146,6 +154,27 @@ mod tests {
             Some(Method::DELETE)
         );
         assert_eq!(allowed("DELETE", "/v1/devices/d-1"), Some(Method::DELETE));
+    }
+
+    #[test]
+    fn notes_and_their_missions_are_allowed() {
+        for path in [
+            "/v1/notes",
+            "/v1/notes/n-1",
+            "/v1/evidence/e-1/missions",
+            "/v1/mission-suggestions",
+        ] {
+            assert_eq!(allowed("GET", path), Some(Method::GET), "{path}");
+        }
+        for path in [
+            "/v1/missions/m-1/notes",
+            "/v1/missions/m-1/notes/e-1/unlink",
+            "/v1/missions/m-1/notes/e-1/dismiss",
+            "/v1/missions/m-1/entities",
+        ] {
+            assert_eq!(allowed("POST", path), Some(Method::POST), "{path}");
+        }
+        assert_eq!(allowed("DELETE", "/v1/notes/n-1"), None);
     }
 
     #[test]

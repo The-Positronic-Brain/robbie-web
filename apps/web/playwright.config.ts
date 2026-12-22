@@ -13,7 +13,7 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   // Stubbed, with its own server: playwright.accounts.config.ts.
-  testIgnore: 'accounts.spec.ts',
+  testIgnore: ['accounts.spec.ts', 'notes.spec.ts'],
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

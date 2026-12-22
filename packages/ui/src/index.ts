@@ -63,11 +63,13 @@ export { Missions } from './views/Missions';
 export { Mission } from './views/Mission';
 export { Review } from './views/Review';
 export { Search } from './views/Search';
-export { Notes } from './views/Notes';
+export { NotesRoute, VoiceRoute } from './views/NoteRoutes';
+export { NotePage } from './views/NotePage';
+export { Suggestions } from './views/Suggestions';
+export { NotesNavItems } from './components/Household';
 export { Audit } from './views/Audit';
 export { Graph } from './views/Graph';
 export { Entities } from './views/Entities';
-export { VoiceNotes } from './views/VoiceNotes';
 export { Attention } from './views/Attention';
 
 export { useReviewCount, useUnreadCount } from './hooks';

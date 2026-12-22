@@ -29,10 +29,23 @@ interface FileOutcome {
   detail?: string;
 }
 
-export function Notes() {
+/** Writing a note, or bringing in files, with where it goes. */
+export function TextComposer({ onSaved }: { onSaved?: () => void }) {
   const destination = useDestination();
   const { spaceId, spaces } = destination;
+  const saved = onSaved ? { onSaved } : {};
+  return spaces.length > 0 ? (
+    <div className="stack">
+      <Destination destination={destination} />
+      <Write spaceId={spaceId} {...saved} />
+      <Load spaceId={spaceId} {...saved} />
+    </div>
+  ) : (
+    <p className="muted">This session cannot write into any space.</p>
+  );
+}
 
+export function Notes() {
   return (
     <>
       <div className="page-head">
@@ -48,20 +61,12 @@ export function Notes() {
         </div>
       </div>
 
-      {spaces.length > 0 ? (
-        <div className="stack">
-          <Destination destination={destination} />
-          <Write spaceId={spaceId} />
-          <Load spaceId={spaceId} />
-        </div>
-      ) : (
-        <p className="muted">This session cannot write into any space.</p>
-      )}
+      <TextComposer />
     </>
   );
 }
 
-function Write({ spaceId }: { spaceId: string }) {
+export function Write({ spaceId, onSaved }: { spaceId: string; onSaved?: () => void }) {
   const { client } = useClient();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -92,6 +97,7 @@ function Write({ spaceId }: { spaceId: string }) {
               setSaved(title.trim() || 'Your note');
               setTitle('');
               setText('');
+              onSaved?.();
             })
             .catch(setError)
             .finally(() => setBusy(false));
@@ -125,7 +131,7 @@ function Write({ spaceId }: { spaceId: string }) {
   );
 }
 
-function Load({ spaceId }: { spaceId: string }) {
+export function Load({ spaceId, onSaved }: { spaceId: string; onSaved?: () => void }) {
   const { client } = useClient();
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<FileOutcome[]>([]);
@@ -181,6 +187,7 @@ function Load({ spaceId }: { spaceId: string }) {
       setOutcomes([...results]);
     }
     setBusy(false);
+    onSaved?.();
   };
 
   const count = (kind: FileOutcome['outcome']) => outcomes.filter((o) => o.outcome === kind).length;

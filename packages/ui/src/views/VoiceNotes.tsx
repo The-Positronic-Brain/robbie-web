@@ -55,44 +55,23 @@ const CLAIM_TYPES = [
   'procedure',
 ] as const;
 
-interface MissionOption {
+export interface MissionOption {
   id: string;
   spaceId: string;
   title: string;
 }
 
-export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
+/**
+ * The missions a line can be cited into, loaded once for the screen.
+ *
+ * Closed missions are excluded: citing into a mission that is done adds evidence to a
+ * conclusion already drawn, which is a correction (§11.3) rather than a capture, and it
+ * belongs on the mission's own screen where that is what the controls say.
+ */
+export function useCitableMissions(): MissionOption[] {
   const { client, spaceIds } = useClient();
-  const { subscribe } = useSession();
-  const view = useViewScope();
-  const latest = useLatest();
-  const [notes, setNotes] = useState<AudioEvidence[] | null>(null);
   const [missions, setMissions] = useState<MissionOption[]>([]);
-  const [error, setError] = useState<unknown>(null);
-  // `?open=<id>` opens one note on arrival: the home screen's spine links here.
-  const [params] = useSearchParams();
-  const [openId, setOpenId] = useState<string | null>(params.get('open'));
 
-  const refresh = useCallback(() => {
-    if (view.ids.length === 0) return;
-    const current = latest();
-    client
-      .listVoiceNotes(view.ids, missionId)
-      .then((response) => {
-        if (current()) setNotes(response.items);
-      })
-      .catch(setError);
-  }, [client, view.ids.join(','), missionId, latest]);
-
-  useEffect(refresh, [refresh]);
-
-  /**
-   * The missions a line can be cited into, loaded once for the screen.
-   *
-   * Closed missions are excluded: citing into a mission that is done adds evidence to a
-   * conclusion already drawn, which is a correction (§11.3) rather than a capture, and it
-   * belongs on the mission's own screen where that is what the controls say.
-   */
   useEffect(() => {
     if (spaceIds.length === 0) return;
     let cancelled = false;
@@ -112,6 +91,34 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
       cancelled = true;
     };
   }, [client, spaceIds.join(',')]);
+
+  return missions;
+}
+
+export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
+  const { client } = useClient();
+  const { subscribe } = useSession();
+  const view = useViewScope();
+  const latest = useLatest();
+  const [notes, setNotes] = useState<AudioEvidence[] | null>(null);
+  const missions = useCitableMissions();
+  const [error, setError] = useState<unknown>(null);
+  // `?open=<id>` opens one note on arrival: the home screen's spine links here.
+  const [params] = useSearchParams();
+  const [openId, setOpenId] = useState<string | null>(params.get('open'));
+
+  const refresh = useCallback(() => {
+    if (view.ids.length === 0) return;
+    const current = latest();
+    client
+      .listVoiceNotes(view.ids, missionId)
+      .then((response) => {
+        if (current()) setNotes(response.items);
+      })
+      .catch(setError);
+  }, [client, view.ids.join(','), missionId, latest]);
+
+  useEffect(refresh, [refresh]);
 
   // A transcript landing is a change like any other (§17.2). Best-effort: a dropped frame
   // costs a refresh, not correctness.
@@ -202,7 +209,13 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
   );
 }
 
-function Composer({ missionId, onCaptured }: { missionId?: string; onCaptured: () => void }) {
+export function Composer({
+  missionId,
+  onCaptured,
+}: {
+  missionId?: string;
+  onCaptured: () => void;
+}) {
   const { client } = useClient();
   const transport = useVoiceTransport();
   const recorder = useRecorder();
@@ -341,17 +354,15 @@ function Composer({ missionId, onCaptured }: { missionId?: string; onCaptured: (
   );
 }
 
-function Note({
+/** One recording opened: the player and the words. Fetched when it is mounted. */
+export function VoiceNoteBody({
   note,
   missions,
-  open,
-  onToggle,
   onChanged,
 }: {
-  note: AudioEvidence;
+  note: Pick<AudioEvidence, 'id' | 'space_id' | 'ingest_state'> &
+    Partial<Pick<AudioEvidence, 'ingest_error' | 'diarization_unavailable'>>;
   missions: MissionOption[];
-  open: boolean;
-  onToggle: () => void;
   onChanged: () => void;
 }) {
   const { client } = useClient();
@@ -367,7 +378,6 @@ function Note({
   }, [client, note.id]);
 
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
     client
       .voiceNote(note.id)
@@ -378,12 +388,11 @@ function Note({
     return () => {
       cancelled = true;
     };
-  }, [open, client, note.id, note.ingest_state]);
+  }, [client, note.id, note.ingest_state]);
 
   // The object URL is created on demand and revoked on the way out. Leaving them attached
   // holds the whole recording in memory for as long as the tab is open.
   useEffect(() => {
-    if (!open) return;
     let released: string | null = null;
     let cancelled = false;
     transport
@@ -402,7 +411,7 @@ function Note({
       setSrc(null);
       if (released) transport.releaseSource(released);
     };
-  }, [open, client, transport, note.id]);
+  }, [client, transport, note.id]);
 
   const seek = useCallback((ms: number) => {
     const element = audio.current;
@@ -411,6 +420,79 @@ function Note({
     void element.play();
   }, []);
 
+  const transcribing = note.ingest_state === 'parsed' || note.ingest_state === 'stored';
+
+  return (
+    <div className="note__body">
+      {src ? (
+        <audio
+          ref={audio}
+          className="note__player"
+          src={src}
+          controls
+          preload="metadata"
+          // Following the playhead is what makes a transcript usable while correcting it:
+          // the line being read is the line being fixed, and finding it by eye in a
+          // ten-minute note is the tedious part.
+          onTimeUpdate={(event) => setPlayheadMs(event.currentTarget.currentTime * 1000)}
+          onPause={() => setPlayheadMs(null)}
+        />
+      ) : (
+        <p className="muted">Loading the recording…</p>
+      )}
+
+      <ErrorNote error={error} />
+      {(detail?.ingest_error ?? note.ingest_error) ? (
+        <p className="error">{detail?.ingest_error ?? note.ingest_error}</p>
+      ) : null}
+      {(detail?.diarization_unavailable ?? note.diarization_unavailable) ? (
+        <p className="muted measure">
+          Speaker labels were asked for and could not be produced — this installation has no
+          diarizer configured (<code className="mono">ROBBIE_DIARIZATION_PROVIDER</code>). The
+          transcript below is complete; only the voices are missing.
+        </p>
+      ) : null}
+
+      {detail === null ? (
+        <Loading rows={2} />
+      ) : detail.transcript.length === 0 ? (
+        <p className="muted measure">
+          {transcribing
+            ? 'Waiting for a worker to transcribe this. The recording is already saved.'
+            : 'No transcript. Turn transcription on in the compute worker to get one — ' +
+              'the recording is unaffected either way.'}
+        </p>
+      ) : (
+        <Transcript
+          evidenceId={note.id}
+          spaceId={note.space_id}
+          lines={detail.transcript}
+          missions={missions}
+          playheadMs={playheadMs}
+          onSeek={seek}
+          onSaved={() => {
+            load();
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Note({
+  note,
+  missions,
+  open,
+  onToggle,
+  onChanged,
+}: {
+  note: AudioEvidence;
+  missions: MissionOption[];
+  open: boolean;
+  onToggle: () => void;
+  onChanged: () => void;
+}) {
   const transcribing = note.ingest_state === 'parsed' || note.ingest_state === 'stored';
   const stage = noteStage(note.ingest_state);
 
@@ -463,60 +545,7 @@ function Note({
         ) : null}
       </button>
 
-      {open ? (
-        <div className="note__body">
-          {src ? (
-            <audio
-              ref={audio}
-              className="note__player"
-              src={src}
-              controls
-              preload="metadata"
-              // Following the playhead is what makes a transcript usable while correcting it:
-              // the line being read is the line being fixed, and finding it by eye in a
-              // ten-minute note is the tedious part.
-              onTimeUpdate={(event) => setPlayheadMs(event.currentTarget.currentTime * 1000)}
-              onPause={() => setPlayheadMs(null)}
-            />
-          ) : (
-            <p className="muted">Loading the recording…</p>
-          )}
-
-          <ErrorNote error={error} />
-          {note.ingest_error ? <p className="error">{note.ingest_error}</p> : null}
-          {note.diarization_unavailable ? (
-            <p className="muted measure">
-              Speaker labels were asked for and could not be produced — this installation has no
-              diarizer configured (<code className="mono">ROBBIE_DIARIZATION_PROVIDER</code>). The
-              transcript below is complete; only the voices are missing.
-            </p>
-          ) : null}
-
-          {detail === null ? (
-            <Loading rows={2} />
-          ) : detail.transcript.length === 0 ? (
-            <p className="muted measure">
-              {transcribing
-                ? 'Waiting for a worker to transcribe this. The recording is already saved.'
-                : 'No transcript. Turn transcription on in the compute worker to get one — ' +
-                  'the recording is unaffected either way.'}
-            </p>
-          ) : (
-            <Transcript
-              evidenceId={note.id}
-              spaceId={note.space_id}
-              lines={detail.transcript}
-              missions={missions}
-              playheadMs={playheadMs}
-              onSeek={seek}
-              onSaved={() => {
-                load();
-                onChanged();
-              }}
-            />
-          )}
-        </div>
-      ) : null}
+      {open ? <VoiceNoteBody note={note} missions={missions} onChanged={onChanged} /> : null}
     </article>
   );
 }
