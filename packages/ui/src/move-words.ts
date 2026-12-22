@@ -20,7 +20,7 @@ export function moveLines(effect: MoveEffect, source: Place, target: Place): str
   return [
     target.kind === 'personal'
       ? 'Only you will see it.'
-      : `Everybody in ${target.name} will see it, with its questions, decisions and history.`,
+      : `Everybody in ${target.name} will see it, with its questions and decisions.`,
     ...(shared ? [`People in ${source.name} will no longer see it.`] : []),
     ...stay(effect.notes_unlinked, 'note', 'notes', source.name),
     ...stay(effect.claims_unlinked, 'claim', 'claims', source.name),

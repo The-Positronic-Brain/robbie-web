@@ -16,7 +16,7 @@ const none = {
 
 test('a move says who will see it, who stops, and only what stays behind', () => {
   assert.deepEqual(moveLines(none, own, porto), [
-    'Everybody in Porto will see it, with its questions, decisions and history.',
+    'Everybody in Porto will see it, with its questions and decisions.',
   ]);
   assert.deepEqual(moveLines(none, porto, own), [
     'Only you will see it.',
