@@ -33,6 +33,8 @@ export interface StubNote {
   ingest_state?: string;
   at: string;
   claims?: { proposed?: number; accepted?: number; in_doubt?: number };
+  /** Claims shown under the note on a mission it is linked to. */
+  mission_claims?: Record<string, unknown>[];
 }
 
 const ENTITIES = [
@@ -115,7 +117,20 @@ export class BrainStub {
   holds = new Set<string>();
   removed = new Set<string>();
   about: Record<string, string[]> = {};
+  /** The review queue, and the answers to asking for corrected notes to be read again. */
+  queue: Record<string, unknown>[] = [];
+  rereads: Record<string, unknown>[] = [];
+  /** Lines of the one recording that has a transcript. */
+  lines: { id: string; content: string }[] = [];
+  private sockets: { send(data: string): void }[] = [];
   private issued = 0;
+
+  /** A change arriving on every open stream. */
+  announce(eventType: string): void {
+    for (const socket of this.sockets) {
+      socket.send(JSON.stringify({ type: 'change', eventType }));
+    }
+  }
 
   /** As if an administrator disabled the account, or the session ran out. */
   revokeAll(): void {
@@ -128,6 +143,9 @@ export class BrainStub {
 
   async install(page: Page): Promise<void> {
     await page.route('**/v1/**', (route) => this.answer(route));
+    await page.routeWebSocket(/\/v1\/realtime/, (socket) => {
+      this.sockets.push(socket);
+    });
   }
 
   private openSession(user: StubPerson) {
@@ -371,7 +389,7 @@ export class BrainStub {
           linked_at: STAMP,
           linked_by: null,
           decision_version: this.versions.get(`${mission.id} ${id}`) ?? 0,
-          claims: [],
+          claims: note(id!).mission_claims ?? [],
         }));
       return ok({
         mission: {
@@ -579,7 +597,52 @@ export class BrainStub {
           })),
       });
     }
-    if (path === '/v1/claims/review-queue') return send(200, { items: [] });
+    if (path === '/v1/claims/review-queue') {
+      return send(200, { items: this.queue.filter((c) => asked.includes(String(c.space_id))) });
+    }
+    if (path === '/v1/realtime/tickets') return send(201, { ticket: 't-1', expires_in: 30 });
+    const accept = /^\/v1\/claims\/([^/]+)\/accept$/.exec(path);
+    if (accept) {
+      const claim = this.queue.find((c) => c.id === accept[1]);
+      if (!claim) return problem(404, 'Not found.');
+      if (body?.expected_version !== claim.version) return problem(409, 'Version conflict.');
+      this.queue = this.queue.filter((c) => c !== claim);
+      return send(200, { review_state: 'accepted', version: Number(claim.version) + 1 });
+    }
+    if (path === '/v1/evidence/reread-corrected') {
+      return send(202, this.rereads.shift() ?? { notes: 0, marked: 0, doubted: 0, more: false });
+    }
+    const recording = /^\/v1\/evidence\/([^/]+)\/(audio|transcript)$/.exec(path);
+    if (recording && recording[2] === 'transcript') {
+      const patches = body?.segments as { id: string; content: string }[];
+      for (const patch of patches) {
+        this.lines.find((l) => l.id === patch.id)!.content = patch.content;
+      }
+      return send(200, {
+        evidence_id: recording[1],
+        command_id: 'c-1',
+        status: 'accepted',
+        corrected: patches.length,
+        reverted: 0,
+      });
+    }
+    if (recording) {
+      return send(200, {
+        id: recording[1],
+        ingest_state: 'indexed',
+        ingest_error: null,
+        diarization_unavailable: false,
+        transcript: this.lines.map((line, ordinal) => ({
+          ...line,
+          ordinal,
+          start_ms: ordinal * 1000,
+          end_ms: ordinal * 1000 + 900,
+          speaker: null,
+          original_content: null,
+          edited_at: null,
+        })),
+      });
+    }
     if (path === '/v1/evidence/audio') {
       return send(200, { items: this.voiceNotes, next_cursor: null });
     }

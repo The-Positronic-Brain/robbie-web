@@ -1,5 +1,6 @@
 import { Swords, TriangleAlert } from 'lucide-react';
 import { SpaceTag } from './Spaces';
+import { Wording } from './Wording';
 import { STANDING_HELP, STANDING_LABEL, standingOf, type StandingInput } from '../standing';
 
 /**
@@ -22,18 +23,39 @@ export function Claim({
     model_id?: string | null;
     support_count?: string;
     space_id?: string;
+    source_corrected?: boolean;
+    replaces?: { claim_id: string; statement: string }[];
+    correction_of?: { claim_id: string; statement: string } | null;
   };
   /** Set briefly after a cascade flags this claim, to animate its rail. */
   justFlagged?: boolean;
   children?: React.ReactNode;
 }) {
   const standing = standingOf(claim);
+  const accepted = claim.review_state === 'accepted';
+  const old = accepted ? null : claim.correction_of;
 
   return (
     <article
       className={`standing standing--${standing}${justFlagged ? ' standing--just-flagged' : ''}`}
     >
-      <p className="statement measure">{claim.statement}</p>
+      {old ? (
+        <Wording old={old.statement} proposed={claim.statement} />
+      ) : (
+        <p className="statement measure">{claim.statement}</p>
+      )}
+
+      {claim.source_corrected ? (
+        <p className="review-note">
+          The note was corrected after this was read from it.{' '}
+          {accepted ? 'Check that it still holds.' : 'Check it against the note before accepting.'}
+        </p>
+      ) : null}
+      {claim.replaces?.map((earlier) => (
+        <p key={earlier.claim_id} className="muted replaced">
+          Replaces the earlier wording: “{earlier.statement}”
+        </p>
+      ))}
 
       {claim.needs_review_reason ? (
         // Never hidden and never abbreviated: this sentence is the entire reason the claim is

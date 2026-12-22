@@ -49,6 +49,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "/v1/missions/{}/notes/{}/unlink",
             "/v1/missions/{}/notes/{}/dismiss",
             "/v1/missions/{}/entities",
+            "/v1/evidence/reread-corrected",
             "/v1/claims/proposals",
             "/v1/claims/{}/accept",
             "/v1/claims/{}/correct",
@@ -171,6 +172,7 @@ mod tests {
             "/v1/missions/m-1/notes/e-1/unlink",
             "/v1/missions/m-1/notes/e-1/dismiss",
             "/v1/missions/m-1/entities",
+            "/v1/evidence/reread-corrected",
         ] {
             assert_eq!(allowed("POST", path), Some(Method::POST), "{path}");
         }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { AudioEvidence, AudioEvidenceDetail, TranscriptSegment } from '@robbie-brain/sdk';
 import { useClient, useSession, useVoiceTransport } from '../session';
+import { isRefreshed } from '../corrected';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
 import { formatDuration, useRecorder, type RecordedAudio } from '../voice';
 import { FileX, Mic, Square } from 'lucide-react';
@@ -598,7 +599,19 @@ function Transcript({
    */
   const [seed, setSeed] = useState('');
 
+  /** Whether the proposals of this note are still being brought up to date. */
+  const [reading, setReading] = useState<'refreshing' | 'updated' | null>(null);
+  const { subscribe } = useSession();
+  useEffect(
+    () =>
+      subscribe((change) => {
+        if (isRefreshed(change.eventType)) setReading((now) => (now ? 'updated' : now));
+      }),
+    [subscribe],
+  );
+
   const startEditing = useCallback(() => {
+    setReading(null);
     setDrafts(
       Object.fromEntries(
         lines.map((line) => [line.id, { content: line.content, speaker: line.speaker ?? '' }]),
@@ -632,8 +645,9 @@ function Transcript({
     setError(null);
     client
       .correctTranscript(evidenceId, patches)
-      .then(() => {
+      .then((result) => {
         setEditing(false);
+        if (result.corrected + result.reverted > 0) setReading('refreshing');
         onSaved();
       })
       .catch(setError)
@@ -658,6 +672,15 @@ function Transcript({
           </button>
         ) : null}
       </div>
+
+      <p className="muted" role="status">
+        {reading === 'refreshing' ? 'Saved. Proposals from this note are being refreshed.' : null}
+        {reading === 'updated' ? (
+          <>
+            Proposals were updated. <Link to="/review">Look at them</Link>
+          </>
+        ) : null}
+      </p>
 
       <ol className={`transcript ${editing ? 'transcript--editing' : ''}`}>
         {lines.map((line) => (

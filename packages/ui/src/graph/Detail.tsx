@@ -5,6 +5,7 @@ import { ArrowUpRight, Focus, Minus, Plus, X } from 'lucide-react';
 import { useClient } from '../session';
 import { ErrorNote } from '../components/Bits';
 import { ReviewActions } from '../views/Review';
+import { Wording } from '../components/Wording';
 import { STANDING_HELP, STANDING_LABEL, standingOf } from '../standing';
 import { ENTITY_KIND } from '../entity-kinds';
 import {
@@ -167,6 +168,12 @@ export function Detail({
               <p>
                 <strong>{STANDING_LABEL[standing]}.</strong> {STANDING_HELP[standing]}
               </p>
+              {provenance?.claim.source_corrected ? (
+                <p className="review-note">The note was corrected after this was read from it.</p>
+              ) : null}
+              {queueItem?.correction_of && !queueItem.needs_review_since ? (
+                <Wording old={queueItem.correction_of.statement} proposed={queueItem.statement} />
+              ) : null}
               {provenance?.claim.needs_review_reason ? (
                 <p className="review-note">{provenance.claim.needs_review_reason}</p>
               ) : null}
@@ -179,6 +186,9 @@ export function Detail({
                       return (
                         <li key={i}>
                           {s.excerpt ? <blockquote>{s.excerpt}</blockquote> : null}
+                          {s.source_corrected ? (
+                            <p className="muted">These words have been corrected since.</p>
+                          ) : null}
                           {source ? (
                             <button className="btn btn--small" onClick={() => onSelect(source.id)}>
                               {source.label}

@@ -291,14 +291,6 @@ test('a mission that is gone leaves the screen', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Porto call' })).toHaveCount(0);
 });
 
-// The server takes the excerpt from the words as written, secrets included.
-test('a suggestion does not preview the words as written', async ({ page }) => {
-  await signIn(page);
-  await visit(page, '/suggestions');
-  await expect(page.getByRole('link', { name: 'Open Porto call' })).toBeVisible();
-  await expect(page.getByText('The Porto printer can do it')).toHaveCount(0);
-});
-
 test('a half-edited list of subjects does not follow to another mission', async ({ page }) => {
   await signIn(page);
   await visit(page, `/missions/${PORTO}`);

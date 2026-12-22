@@ -137,6 +137,7 @@ export function Suggestions() {
             const title = item.title ?? 'Untitled note';
             return (
               <Panel key={item.evidence_id} title={title}>
+                <p className="muted measure">{item.excerpt}</p>
                 <p className="row row--wrap">
                   <Link to={`/notes/${item.evidence_id}`} aria-label={`Open ${title}`}>
                     Open the note

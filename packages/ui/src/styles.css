@@ -4261,3 +4261,34 @@ a.strip__card:hover {
 .suggestrow + .home__section {
   margin-top: 40px;
 }
+
+/* A corrected source: old and new wording beside each other, one above the other on a phone. */
+.wording {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--s3);
+}
+.wording p {
+  margin-top: var(--s1);
+}
+.replaced {
+  font-size: 13px;
+}
+.reread {
+  margin-bottom: var(--s3);
+}
+.reread select {
+  width: auto;
+  min-height: 44px;
+  max-width: 100%;
+}
+.reread .btn,
+.standing .btn {
+  min-height: 44px;
+}
+.reread__notice {
+  margin-bottom: var(--s3);
+}
+.reread__notice:empty {
+  display: none;
+}

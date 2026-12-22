@@ -102,6 +102,9 @@ function serverOf(input: { serverUrl?: string }): string {
   return serverUrl;
 }
 
+/** How many parts of the interface are listening for changes. */
+let listening = 0;
+
 export const desktopSessionAdapter: SessionAdapter = {
   // Recordings do not go through the SDK here: the credential is in Rust, so the bytes are too.
   voice: desktopVoiceTransport,
@@ -139,6 +142,7 @@ export const desktopSessionAdapter: SessionAdapter = {
   },
 
   subscribe(client, spaceIds, onChange) {
+    listening += 1;
     // The change stream authenticates through the query string (§17.2), which would mean
     // handing the token to the WebView. So Rust holds the socket and re-emits frames as Tauri
     // events; delivery stays best-effort either way.
@@ -149,7 +153,9 @@ export const desktopSessionAdapter: SessionAdapter = {
 
     return () => {
       void stopping.then((unlisten) => unlisten());
-      void bridge.realtimeStop();
+      // One stream serves every listener; it stops with the last of them.
+      listening -= 1;
+      if (listening === 0) void bridge.realtimeStop();
     };
   },
 };

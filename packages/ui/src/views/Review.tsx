@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReviewQueueClaim } from '@robbie-brain/sdk';
-import { useClient } from '../session';
+import { useClient, useSession } from '../session';
+import { acceptRefusal } from '../corrected';
+import { RereadCorrected } from '../components/RereadCorrected';
 import { useLatest } from '../hooks';
 import { SpaceFilter, useViewScope } from '../components/Spaces';
 import { Claim } from '../components/Claim';
@@ -27,6 +29,9 @@ export function Review() {
   const latest = useLatest();
   const [claims, setClaims] = useState<ReviewQueueClaim[] | null>(null);
   const [error, setError] = useState<unknown>(null);
+  /** Why the last accept did not go through; kept here because its card may move or go. */
+  const [notice, setNotice] = useState('');
+  const { subscribe } = useSession();
 
   const load = useCallback(() => {
     if (view.ids.length === 0) {
@@ -37,12 +42,23 @@ export function Review() {
     client
       .reviewQueue(view.ids)
       .then((response) => {
-        if (current()) setClaims(response.items);
+        if (!current()) return;
+        setClaims(response.items);
+        setError(null);
       })
-      .catch(setError);
+      .catch((cause: unknown) => {
+        if (current()) setError(cause);
+      });
   }, [client, view.ids.join(','), latest]);
 
   useEffect(load, [load]);
+  useEffect(
+    () =>
+      subscribe((change) => {
+        if (change.eventType?.startsWith('claim.')) load();
+      }),
+    [subscribe, load],
+  );
 
   const inDoubt = claims?.filter((c) => c.needs_review_since) ?? [];
   const proposed = claims?.filter((c) => !c.needs_review_since) ?? [];
@@ -64,6 +80,10 @@ export function Review() {
 
       <ErrorNote error={error} />
       <SpaceFilter view={view} />
+      <RereadCorrected viewed={view.ids} onDone={load} />
+      <p className="review-note reread__notice" role="status">
+        {notice}
+      </p>
 
       {claims === null ? (
         <Loading rows={5} />
@@ -90,7 +110,7 @@ export function Review() {
               <div className="stack">
                 {inDoubt.map((claim) => (
                   <Claim key={claim.id} claim={claim}>
-                    <ReviewActions claim={claim} onDone={load} />
+                    <ReviewActions claim={claim} onDone={load} onNotice={setNotice} />
                   </Claim>
                 ))}
               </div>
@@ -109,7 +129,7 @@ export function Review() {
               <div className="stack">
                 {proposed.map((claim) => (
                   <Claim key={claim.id} claim={claim}>
-                    <ReviewActions claim={claim} onDone={load} />
+                    <ReviewActions claim={claim} onDone={load} onNotice={setNotice} />
                   </Claim>
                 ))}
               </div>
@@ -121,8 +141,18 @@ export function Review() {
   );
 }
 
-export function ReviewActions({ claim, onDone }: { claim: ReviewQueueClaim; onDone: () => void }) {
+export function ReviewActions({
+  claim,
+  onDone,
+  onNotice,
+}: {
+  claim: ReviewQueueClaim;
+  onDone: () => void;
+  /** Says why an accept did not go through. Without it, said here. */
+  onNotice?: (words: string) => void;
+}) {
   const { client } = useClient();
+  const [refused, setRefused] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [flagged, setFlagged] = useState<number | null>(null);
@@ -130,14 +160,27 @@ export function ReviewActions({ claim, onDone }: { claim: ReviewQueueClaim; onDo
   const hasEvidence = Number(claim.support_count) > 0;
   const alreadyHeld = Boolean(claim.needs_review_since);
 
-  const run = (action: Promise<unknown>) => {
+  const say = onNotice ?? setRefused;
+  // Always naming the version on screen: a claim changed since then is refused, not accepted.
+  const accept = (userAssertion: boolean, replacesClaimId?: string) => {
     setBusy(true);
     setError(null);
-    action
+    say('');
+    client
+      .acceptClaim(claim.id, userAssertion, {
+        ...(claim.version !== undefined ? { expectedVersion: claim.version } : {}),
+        ...(replacesClaimId !== undefined ? { replacesClaimId } : {}),
+      })
       .then(onDone)
-      .catch(setError)
+      .catch((cause: unknown) => {
+        const words = acceptRefusal((cause as { status?: number }).status, claim.statement);
+        if (!words) return setError(cause);
+        say(words);
+        onDone();
+      })
       .finally(() => setBusy(false));
   };
+  const old = alreadyHeld ? null : claim.correction_of;
 
   if (flagged !== null) {
     return (
@@ -158,17 +201,31 @@ export function ReviewActions({ claim, onDone }: { claim: ReviewQueueClaim; onDo
             disabled={busy}
             // Clearing the flag is expressed as accepting the claim again: the reader has
             // re-examined it and it still holds.
-            onClick={() => run(client.acceptClaim(claim.id, true))}
+            onClick={() => accept(true)}
           >
             Still holds
           </button>
+        ) : old ? (
+          // Two equal choices: replacing is never what happens by default.
+          <>
+            <button
+              className="btn btn--small"
+              disabled={busy}
+              onClick={() => accept(!hasEvidence, old.claim_id)}
+            >
+              Replace the old one
+            </button>
+            <button className="btn btn--small" disabled={busy} onClick={() => accept(!hasEvidence)}>
+              Keep both
+            </button>
+          </>
         ) : (
           <button
             className="btn btn--small btn--primary"
             disabled={busy}
             // §11.3 — a claim with no evidence can only be accepted as a personal assertion,
             // so the button says which one the reader is doing.
-            onClick={() => run(client.acceptClaim(claim.id, !hasEvidence))}
+            onClick={() => accept(!hasEvidence)}
           >
             {hasEvidence ? 'Accept' : 'Accept on my word'}
           </button>
@@ -188,6 +245,17 @@ export function ReviewActions({ claim, onDone }: { claim: ReviewQueueClaim; onDo
           Withdraw
         </button>
       </div>
+
+      {old ? (
+        <p className="muted" style={{ fontSize: 13 }}>
+          Keeping both leaves the old one in use, marked as in doubt.
+        </p>
+      ) : null}
+      {refused ? (
+        <p className="review-note" role="status">
+          {refused}
+        </p>
+      ) : null}
 
       {!hasEvidence && !alreadyHeld ? (
         <p className="muted" style={{ fontSize: 13 }}>
