@@ -12,8 +12,8 @@
     "test:e2e:accounts": "playwright test -c playwright.accounts.config.ts"
   },
   "dependencies": {
-    "@robbie-brain/contracts": "^0.1.6",
-    "@robbie-brain/sdk": "^0.1.6",
+    "@robbie-brain/contracts": "^0.1.7",
+    "@robbie-brain/sdk": "^0.1.7",
     "@robbie-brain/ui": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

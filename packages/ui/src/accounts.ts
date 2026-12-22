@@ -39,10 +39,7 @@ export const inviteByUsername = (
   spaceId: string,
   username: string,
   role: SpaceRole,
-) =>
-  client.addSpaceMember(spaceId, { username, role } as unknown as Parameters<
-    RobbieClient['addSpaceMember']
-  >[1]); // Drop the cast when the published SDK takes `username`.
+) => client.addSpaceMember(spaceId, { username, role });
 export const setMemberRole = (
   client: RobbieClient,
   spaceId: string,

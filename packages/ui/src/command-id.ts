@@ -9,15 +9,6 @@ export function newCommandId(): string {
   return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : fromRandomValues();
 }
 
-/**
- * Give the page a `crypto.randomUUID` where the browser withholds it, for the libraries that ask
- * for one themselves: the SDK up to 0.1.6 sends a malformed id without it, and no note is saved.
- */
-export function ensureRandomUUID(): void {
-  if (typeof crypto.randomUUID === 'function') return;
-  Object.defineProperty(crypto, 'randomUUID', { value: fromRandomValues, configurable: true });
-}
-
 function fromRandomValues(): `${string}-${string}-${string}-${string}-${string}` {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
