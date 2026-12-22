@@ -512,3 +512,24 @@ test('at phone width the account menu is reachable and nothing scrolls sideways'
   await fromMenu(page, 'Sign out');
   await expect(signInScreen(page)).toBeVisible();
 });
+
+test('a note is saved with whole identifiers over plain HTTP on a home network', async ({
+  page,
+}) => {
+  // What a browser takes away outside a secure context; the test server is on localhost, which
+  // counts as one.
+  await page.addInitScript(() => {
+    delete (Crypto.prototype as { randomUUID?: unknown }).randomUUID;
+  });
+  await page.reload();
+  await signIn(page, 'lucia');
+  await note(page).fill('The valve arrives on Friday.');
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect.poll(() => brain.calledWith('POST', '/v1/captures').length).toBe(1);
+
+  const [sent] = brain.calledWith('POST', '/v1/captures');
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const body = sent!.body as { client_command_id: string; device_id: string };
+  expect(body.client_command_id).toMatch(uuid);
+  expect(body.device_id).toMatch(uuid);
+});

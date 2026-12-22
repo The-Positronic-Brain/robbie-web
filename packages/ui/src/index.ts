@@ -35,6 +35,7 @@ export { People } from './views/People';
 export { Spaces } from './views/SpacesView';
 export { signInWithPassword, signInWithSetupCode, endSession } from './accounts';
 export { writableSpaces, normalizeServerUrl } from './access';
+export { ensureRandomUUID } from './command-id';
 
 export { useRecorder, sdkVoiceTransport, pickMediaType, sha256Hex, formatDuration } from './voice';
 export type { VoiceTransport, RecordedAudio, UploadIntent, Recorder } from './voice';
