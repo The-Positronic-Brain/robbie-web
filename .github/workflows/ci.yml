@@ -59,6 +59,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: apps/web
       - run: pnpm --filter @robbie-brain/web test:e2e
+      # Stubbed responses, so these need no server and never skip.
+      - run: pnpm --filter @robbie-brain/web test:e2e:accounts
 
   desktop:
     name: Desktop (Tauri bridge and interface)

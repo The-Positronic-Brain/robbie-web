@@ -36,11 +36,11 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@robbie-brain/contracts':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.1.6
+        version: 0.1.6
       '@robbie-brain/sdk':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.1.6
+        version: 0.1.6
       '@robbie-brain/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -82,11 +82,11 @@ importers:
   apps/web:
     dependencies:
       '@robbie-brain/contracts':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.1.6
+        version: 0.1.6
       '@robbie-brain/sdk':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.1.6
+        version: 0.1.6
       '@robbie-brain/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -122,11 +122,11 @@ importers:
   packages/ui:
     dependencies:
       '@robbie-brain/contracts':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.1.6
+        version: 0.1.6
       '@robbie-brain/sdk':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^0.1.6
+        version: 0.1.6
       lucide-react:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
@@ -479,11 +479,11 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@robbie-brain/contracts@0.1.5':
-    resolution: {integrity: sha512-kz7DVbqM2CohTRnfI+T4bnJEWLIYQ97zwgX0DkML+00w8PliMObKTlvSLi5uDo3W4Ipf8M5pCYt/67Z/Cbpp+A==}
+  '@robbie-brain/contracts@0.1.6':
+    resolution: {integrity: sha512-7KF6bBtdUhwt5QEN0vtNlCizd1d7DnP6sv/tJdRGJyStEP5pr7qRKMmWBSTYGcuteAHmph2B6vTuxHDLVtSiiQ==}
 
-  '@robbie-brain/sdk@0.1.5':
-    resolution: {integrity: sha512-XVae3LQaEC1b/a+3v3UpVqAeN5ECYVU0Pi+r4KJrFr492DOd22czrzHAQqqPowmlI9jfYf+3Irk/GGge2aLTvQ==}
+  '@robbie-brain/sdk@0.1.6':
+    resolution: {integrity: sha512-iHetvfBLuJRnESoc4FjWt25/97n5gfLzlKNnVWi/GpSbQL2oDifA0OHDVqyP8Bw/d5f635ESEmuSaTw9SRFmcw==}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
     resolution: {integrity: sha512-+d0F4MKMCbeVUJwG96uQ4SgAznZNSq93I3V+9NHA4OpvqG8mRCpGdKmK8l/dl02h2CCDHwW2FqilnTyDcAnqjA==}
@@ -1635,13 +1635,13 @@ snapshots:
     dependencies:
       playwright: 1.66.0
 
-  '@robbie-brain/contracts@0.1.5':
+  '@robbie-brain/contracts@0.1.6':
     dependencies:
       '@sinclair/typebox': 0.34.52
 
-  '@robbie-brain/sdk@0.1.5':
+  '@robbie-brain/sdk@0.1.6':
     dependencies:
-      '@robbie-brain/contracts': 0.1.5
+      '@robbie-brain/contracts': 0.1.6
 
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 

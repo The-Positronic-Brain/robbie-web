@@ -13,8 +13,8 @@
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@robbie-brain/contracts": "^0.1.5",
-    "@robbie-brain/sdk": "^0.1.5",
+    "@robbie-brain/contracts": "^0.1.6",
+    "@robbie-brain/sdk": "^0.1.6",
     "lucide-react": "^1.94.0"
   },
   "peerDependencies": {
