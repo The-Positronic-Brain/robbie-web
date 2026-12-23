@@ -52,14 +52,31 @@ export function Graph() {
         : undefined,
     [scope, spaces],
   );
-  // On a phone the choices are one row that scrolls: the chosen one is brought into it.
+  // On a phone the choices are one row that scrolls: the chosen one is kept in it.
   const row = useRef<HTMLDivElement>(null);
+  /** The choice during which a person scrolled the row: it is theirs until they choose again. */
+  const handled = useRef<string | null>(null);
   useEffect(() => {
     const list = row.current;
-    const pressed = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (list && pressed) {
-      list.scrollLeft = pressed.offsetLeft - (list.clientWidth - pressed.offsetWidth) / 2;
-    }
+    if (!list) return;
+    if (handled.current !== scope) handled.current = null;
+    // Also after the first time: the web font arriving widens every choice.
+    const sizes = new ResizeObserver(() => {
+      const pressed = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (pressed && handled.current === null) {
+        list.scrollLeft = pressed.offsetLeft - (list.clientWidth - pressed.offsetWidth) / 2;
+      }
+    });
+    for (const element of [list, ...list.children]) sizes.observe(element);
+    const byHand = () => {
+      handled.current = scope;
+    };
+    const hands = ['pointerdown', 'wheel', 'keydown'] as const;
+    for (const type of hands) list.addEventListener(type, byHand, { passive: true });
+    return () => {
+      sizes.disconnect();
+      for (const type of hands) list.removeEventListener(type, byHand);
+    };
   }, [scope, spaces]);
   const name = spaces.find((space) => space.id === scope)?.name;
   // An answer is kept with what it was asked for, so one organization is never drawn as another.

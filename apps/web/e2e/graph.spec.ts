@@ -137,6 +137,18 @@ test('on a phone the map has most of the screen and everything stays reachable',
   await expect(shown(page).getByRole('button', { name: 'All' })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('list', { name: 'Organizations in this picture' })).toBeHidden();
 
+  // A row scrolled by hand stays where it was left, whatever changes size afterwards.
+  await shown(page).hover();
+  await page.mouse.wheel(-2000, 0);
+  await expect.poll(() => shown(page).evaluate((list) => list.scrollLeft)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 900 });
+  // Two frames, so the new size has been observed.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await shown(page).evaluate((list) => list.scrollLeft)).toBe(0);
+  await page.setViewportSize({ width: 412, height: 900 });
+
   const filters = page.getByRole('button', { name: /^Filters/ });
   const claim = page
     .getByRole('group', { name: 'Filters' })
