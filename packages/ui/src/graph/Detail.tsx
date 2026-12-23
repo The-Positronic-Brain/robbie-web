@@ -8,6 +8,8 @@ import { useClient } from '../session';
 import { ErrorNote } from '../components/Bits';
 import { ReviewActions } from '../views/Review';
 import { Wording } from '../components/Wording';
+import { UnnamedVoices } from '../components/UnnamedVoices';
+import { proposalNote } from '../voices.ts';
 import { STANDING_HELP, STANDING_LABEL, standingOf } from '../standing';
 import { ENTITY_KIND } from '../entity-kinds';
 import { colourVariable } from '../organizations.ts';
@@ -233,6 +235,16 @@ export function Detail({
               aria-label="Loading"
             />
           )}
+          {queueItem?.review_state === 'proposed' ? (
+            <UnnamedVoices
+              statement={queueItem.statement}
+              spaceId={queueItem.space_id}
+              noteId={
+                proposalNote(queueItem) ??
+                provenance?.support.find((s) => s.evidence_id)?.evidence_id
+              }
+            />
+          ) : null}
           {queueItem ? (
             <div className="graph-detail__review">
               <ReviewActions claim={queueItem} onDone={onChanged} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import type { NoteDetail } from '@robbie-brain/sdk';
 import { useClient, useSession } from '../session';
 import { Empty, ErrorNote, Loading, Panel } from '../components/Bits';
@@ -192,9 +192,18 @@ function WasDeleted() {
 
 function Recording({ note, onChanged }: { note: NoteDetail; onChanged: () => void }) {
   const missions = useCitableMissions();
+  const [params, setParams] = useSearchParams();
+  // Taken off the address once used, so reloading does not open it again.
+  const asked = useCallback(() => setParams({}, { replace: true }), [setParams]);
   return (
     <Panel title="Recording">
-      <VoiceNoteBody note={note} missions={missions} onChanged={onChanged} />
+      <VoiceNoteBody
+        note={note}
+        missions={missions}
+        onChanged={onChanged}
+        askVoices={params.has('voices')}
+        onAskedVoices={asked}
+      />
     </Panel>
   );
 }

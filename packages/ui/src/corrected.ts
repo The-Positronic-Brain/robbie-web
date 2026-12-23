@@ -1,7 +1,9 @@
 /** What a corrected note means for the claims made from it (ADR 0028), in words and rules. */
+import { readableStatement } from './voices.ts';
 
 /** Why an accept did not go through, when the answer means "look again". Null otherwise. */
-export function acceptRefusal(status: number | undefined, statement: string): string | null {
+export function acceptRefusal(status: number | undefined, stored: string): string | null {
+  const statement = readableStatement(stored);
   if (status === 409) {
     return `“${statement}” was not accepted: its note was corrected since you saw it. Read it again, then decide.`;
   }

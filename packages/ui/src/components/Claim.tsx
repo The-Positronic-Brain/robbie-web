@@ -2,6 +2,8 @@ import { doubtWords } from '../note-deletion';
 import { Swords, TriangleAlert } from 'lucide-react';
 import { SpaceTag } from './Spaces';
 import { Wording } from './Wording';
+import { UnnamedVoices } from './UnnamedVoices';
+import { proposalNote, readableStatement } from '../voices.ts';
 import { STANDING_HELP, STANDING_LABEL, standingOf, type StandingInput } from '../standing';
 
 /**
@@ -14,6 +16,7 @@ import { STANDING_HELP, STANDING_LABEL, standingOf, type StandingInput } from '.
 export function Claim({
   claim,
   justFlagged,
+  noteId,
   children,
 }: {
   claim: StandingInput & {
@@ -30,6 +33,8 @@ export function Claim({
   };
   /** Set briefly after a cascade flags this claim, to animate its rail. */
   justFlagged?: boolean;
+  /** The note it was read from, where the screen already knows it. */
+  noteId?: string;
   children?: React.ReactNode;
 }) {
   const standing = standingOf(claim);
@@ -43,8 +48,16 @@ export function Claim({
       {old ? (
         <Wording old={old.statement} proposed={claim.statement} />
       ) : (
-        <p className="statement measure">{claim.statement}</p>
+        <p className="statement measure">{readableStatement(claim.statement)}</p>
       )}
+      {/* For a proposal: accepting without naming stays possible. */}
+      {claim.review_state === 'proposed' ? (
+        <UnnamedVoices
+          statement={claim.statement}
+          spaceId={claim.space_id}
+          noteId={noteId ?? proposalNote(claim)}
+        />
+      ) : null}
 
       {claim.source_corrected ? (
         <p className="review-note">
@@ -54,7 +67,7 @@ export function Claim({
       ) : null}
       {claim.replaces?.map((earlier) => (
         <p key={earlier.claim_id} className="muted replaced">
-          Replaces the earlier wording: “{earlier.statement}”
+          Replaces the earlier wording: “{readableStatement(earlier.statement)}”
         </p>
       ))}
 

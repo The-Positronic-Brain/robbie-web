@@ -5,6 +5,7 @@
  * a click expands) lives here so it can be tested without a browser. The renderer only
  * paints what this module says.
  */
+import { readableStatement } from '../voices.ts';
 
 export type NodeKind = 'claim' | 'evidence' | 'mission' | 'entity';
 export type EdgeKind =
@@ -368,7 +369,7 @@ export function buildGraph(input: InputGraph, options: BuildOptions = {}): Graph
     return {
       id: n.id,
       kind: n.kind,
-      label: n.label,
+      label: n.kind === 'claim' ? readableStatement(n.label) : n.label,
       detail: n.detail,
       at: n.at,
       spaceId: n.space_id,

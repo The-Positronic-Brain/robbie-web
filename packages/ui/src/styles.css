@@ -1441,10 +1441,16 @@ input[type='radio'] {
 /* Four tints, wrapped. Enough to tell adjacent voices apart, deliberately not a stable
    colour per person: the labels are anonymous and should not imply otherwise. */
 .transcript__who {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   /* The label and the words are adjacent inline spans with no whitespace between them in the
      markup, so without this the transcript reads "VOICE 1Hello?". Set here rather than as a
      space in the JSX because a space between elements is the kind of thing a formatter
@@ -1465,7 +1471,21 @@ input[type='radio'] {
   color: var(--kind-note-ink);
 }
 
+button.transcript__who {
+  /* A larger target than the word, without moving the line. */
+  padding: var(--s2) var(--s1);
+  margin: calc(var(--s2) * -1) calc(0.45em - var(--s1)) calc(var(--s2) * -1) calc(var(--s1) * -1);
+  border-radius: var(--radius);
+  cursor: pointer;
+  /* A name that wraps still lines up with the time beside its first line. */
+  vertical-align: top;
+  line-height: calc(var(--leading-read) * 1.25);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.25em;
+}
+
 .transcript__text {
+  overflow-wrap: anywhere;
   color: var(--ink);
   line-height: var(--leading-read);
 }
@@ -1573,6 +1593,95 @@ input[type='radio'] {
 .cite--done p {
   margin: 0;
   font-size: 0.875rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Naming the voices of a recording
+   --------------------------------------------------------------------------- */
+
+.whois {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.whois__title,
+.whois p {
+  margin: 0;
+}
+
+.whois__title {
+  font-size: 0.9375rem;
+}
+
+.whois p {
+  font-size: 0.875rem;
+}
+
+/* The title and the buttons stay; only the voices scroll. */
+.namevoices[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  /* At very large text the whole dialog scrolls instead. */
+  overflow-y: auto;
+}
+
+.namevoices__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 0;
+}
+
+.namevoices__list {
+  list-style: none;
+  margin: 0;
+  /* Room for a focus ring inside the scrolling box. */
+  padding: var(--s1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  overflow-y: auto;
+  min-height: 9rem;
+}
+
+.namevoices__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.namevoices__quote {
+  margin: var(--s1) 0 var(--s2);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.namevoices__field {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s2);
+}
+
+.namevoices__field .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.unnamed {
+  margin: var(--s1) 0 0;
+  font-size: 0.875rem;
+}
+
+.unnamed a {
+  color: var(--cyan-ink);
+  text-decoration: underline;
 }
 
 /* ---------------------------------------------------------------------------

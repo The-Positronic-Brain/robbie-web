@@ -65,6 +65,24 @@ const person = (
   disabled_at: null,
 });
 
+/** A second of silence, so a player has something to load. */
+function silence(): Buffer {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + 8000, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(8000, 24);
+  header.writeUInt32LE(8000, 28);
+  header.writeUInt16LE(1, 32);
+  header.writeUInt16LE(8, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(8000, 40);
+  return Buffer.concat([header, Buffer.alloc(8000, 128)]);
+}
+
 export class BrainStub {
   people: StubPerson[] = [
     person('u-ines', 'ines', 'Ines', 'owner'),
@@ -124,7 +142,9 @@ export class BrainStub {
   queue: Record<string, unknown>[] = [];
   rereads: Record<string, unknown>[] = [];
   /** Lines of the one recording that has a transcript. */
-  lines: { id: string; content: string }[] = [];
+  lines: { id: string; content: string; speaker?: string | null }[] = [];
+  /** Set to refuse the next correction with this status. */
+  refuseTranscript: number | null = null;
   /** What deleting a note would do, by note id; a note not named here can be deleted. */
   deletion = new Map<string, Record<string, unknown>>();
   /** Set to refuse the next deletion with this status. */
@@ -721,11 +741,22 @@ export class BrainStub {
     if (path === '/v1/evidence/reread-corrected') {
       return send(202, this.rereads.shift() ?? { notes: 0, marked: 0, doubted: 0, more: false });
     }
+    if (/^\/v1\/evidence\/[^/]+\/content$/.test(path)) {
+      return route.fulfill({ contentType: 'audio/wav', body: silence() });
+    }
     const recording = /^\/v1\/evidence\/([^/]+)\/(audio|transcript)$/.exec(path);
     if (recording && recording[2] === 'transcript') {
-      const patches = body?.segments as { id: string; content: string }[];
+      const patches = body?.segments as { id: string; content?: string; speaker?: string }[];
+      if (this.refuseTranscript) {
+        const status = this.refuseTranscript;
+        this.refuseTranscript = null;
+        return problem(status, 'Try again later.');
+      }
       for (const patch of patches) {
-        this.lines.find((l) => l.id === patch.id)!.content = patch.content;
+        Object.assign(
+          this.lines.find((l) => l.id === patch.id)!,
+          patch,
+        );
       }
       return send(200, {
         evidence_id: recording[1],
@@ -746,7 +777,7 @@ export class BrainStub {
           ordinal,
           start_ms: ordinal * 1000,
           end_ms: ordinal * 1000 + 900,
-          speaker: null,
+          speaker: line.speaker ?? null,
           original_content: null,
           edited_at: null,
         })),

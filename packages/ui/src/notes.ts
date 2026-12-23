@@ -2,6 +2,7 @@
  * Notes and the missions they belong to (core ADR 0027), with no React in them.
  */
 import type { MissionSuggestionList, NoteMissions } from '@robbie-brain/sdk';
+import { readableStatement } from './voices.ts';
 
 export type SuggestionReason = NoteMissions['suggested'][number]['reason'];
 export type SuggestedItem = MissionSuggestionList['items'][number];
@@ -14,7 +15,7 @@ const quoted = (terms: readonly string[]) => terms.map((term) => `“${term}”`
 
 /** Why the server suggests it, as a sentence a person can check against the note. */
 export function reasonWords(reason: SuggestionReason): string {
-  const claim = reason.claim ? ` The claim: “${reason.claim.statement}”` : '';
+  const claim = reason.claim ? ` The claim: “${readableStatement(reason.claim.statement)}”` : '';
   switch (reason.kind) {
     case 'entity':
       return `It names ${reason.entity?.name ?? quoted(reason.terms)}, which the mission is about.${claim}`;

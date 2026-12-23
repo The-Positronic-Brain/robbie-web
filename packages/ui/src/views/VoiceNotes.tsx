@@ -19,6 +19,8 @@ import { RecordingSaved, VoicesSwitch, type SavedRecording } from '../components
 import { useLatest } from '../hooks';
 import { writableSpaces } from '../access';
 import { noteStage } from '../home';
+import { NameVoicesDialog } from '../components/NameVoices';
+import { batches, storedSpeaker, toneByLabel, voiceName, voicesOf } from '../voices.ts';
 
 /**
  * Voice notes (spec §2.2, §2.3, §18).
@@ -108,6 +110,8 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
   // `?open=<id>` opens one note on arrival: the home screen's spine links here.
   const [params] = useSearchParams();
   const [openId, setOpenId] = useState<string | null>(params.get('open'));
+  /** `&voices=name` asks for the dialog too, once. */
+  const [asked, setAsked] = useState(params.get('voices') ? params.get('open') : null);
 
   const refresh = useCallback(() => {
     if (view.ids.length === 0) return;
@@ -197,6 +201,8 @@ export function VoiceNotes({ missionId }: { missionId?: string } = {}) {
                       missions={missions}
                       open={openId === note.id}
                       onToggle={() => setOpenId(openId === note.id ? null : note.id)}
+                      askVoices={asked === note.id}
+                      onAskedVoices={() => setAsked(null)}
                       onChanged={refresh}
                     />
                   ))}
@@ -376,11 +382,16 @@ export function VoiceNoteBody({
   note,
   missions,
   onChanged,
+  askVoices,
+  onAskedVoices,
 }: {
   note: Pick<AudioEvidence, 'id' | 'space_id' | 'ingest_state'> &
     Partial<Pick<AudioEvidence, 'ingest_error' | 'diarization_unavailable'>>;
   missions: MissionOption[];
   onChanged: () => void;
+  /** Open "Name the voices" when the words arrive. */
+  askVoices?: boolean;
+  onAskedVoices?: () => void;
 }) {
   const { client } = useClient();
   const transport = useVoiceTransport();
@@ -430,11 +441,18 @@ export function VoiceNoteBody({
     };
   }, [client, transport, note.id]);
 
-  const seek = useCallback((ms: number) => {
+  /** Where to stop when only one line was asked for. */
+  const stopAt = useRef<number | null>(null);
+  const seek = useCallback((ms: number, until: number | null = null) => {
     const element = audio.current;
     if (!element) return;
+    stopAt.current = until;
     element.currentTime = ms / 1000;
-    void element.play();
+    // Refused when there is nothing to play yet; the player itself shows that.
+    element.play()?.catch(() => undefined);
+  }, []);
+  const stop = useCallback(() => {
+    if (stopAt.current !== null) audio.current?.pause();
   }, []);
 
   const transcribing = note.ingest_state === 'parsed' || note.ingest_state === 'stored';
@@ -451,8 +469,15 @@ export function VoiceNoteBody({
           // Following the playhead is what makes a transcript usable while correcting it:
           // the line being read is the line being fixed, and finding it by eye in a
           // ten-minute note is the tedious part.
-          onTimeUpdate={(event) => setPlayheadMs(event.currentTarget.currentTime * 1000)}
-          onPause={() => setPlayheadMs(null)}
+          onTimeUpdate={(event) => {
+            const ms = event.currentTarget.currentTime * 1000;
+            setPlayheadMs(ms);
+            if (stopAt.current !== null && ms >= stopAt.current) event.currentTarget.pause();
+          }}
+          onPause={() => {
+            stopAt.current = null;
+            setPlayheadMs(null);
+          }}
         />
       ) : (
         <p className="muted">Loading the recording…</p>
@@ -487,6 +512,9 @@ export function VoiceNoteBody({
           missions={missions}
           playheadMs={playheadMs}
           onSeek={seek}
+          onStop={stop}
+          askVoices={askVoices}
+          onAskedVoices={onAskedVoices}
           onSaved={() => {
             load();
             onChanged();
@@ -503,12 +531,16 @@ function Note({
   open,
   onToggle,
   onChanged,
+  askVoices,
+  onAskedVoices,
 }: {
   note: AudioEvidence;
   missions: MissionOption[];
   open: boolean;
   onToggle: () => void;
   onChanged: () => void;
+  askVoices: boolean;
+  onAskedVoices: () => void;
 }) {
   const transcribing = note.ingest_state === 'parsed' || note.ingest_state === 'stored';
   const stage = noteStage(note.ingest_state);
@@ -562,7 +594,15 @@ function Note({
         ) : null}
       </button>
 
-      {open ? <VoiceNoteBody note={note} missions={missions} onChanged={onChanged} /> : null}
+      {open ? (
+        <VoiceNoteBody
+          note={note}
+          missions={missions}
+          onChanged={onChanged}
+          askVoices={askVoices}
+          onAskedVoices={onAskedVoices}
+        />
+      ) : null}
     </article>
   );
 }
@@ -588,6 +628,9 @@ function Transcript({
   missions,
   playheadMs,
   onSeek,
+  onStop,
+  askVoices,
+  onAskedVoices,
   onSaved,
 }: {
   evidenceId: string;
@@ -595,7 +638,11 @@ function Transcript({
   lines: TranscriptSegment[];
   missions: MissionOption[];
   playheadMs: number | null;
-  onSeek: (ms: number) => void;
+  onSeek: (ms: number, until?: number | null) => void;
+  /** Stops a single line being played; leaves a whole-note playback alone. */
+  onStop: () => void;
+  askVoices?: boolean | undefined;
+  onAskedVoices?: (() => void) | undefined;
   onSaved: () => void;
 }) {
   const { client } = useClient();
@@ -626,11 +673,46 @@ function Transcript({
     [subscribe],
   );
 
+  const voices = useMemo(() => voicesOf(lines), [lines]);
+  const tones = useMemo(() => toneByLabel(lines), [lines]);
+  /** Open on one voice, or on none in particular. */
+  const [naming, setNaming] = useState<{ focus?: string } | null>(null);
+  const landed = useRef(false);
+  useEffect(() => {
+    // `me` may not be in yet, and without it nobody can write.
+    if (!askVoices || !me) return;
+    if (canWrite && voices.length > 0) setNaming({});
+    onAskedVoices?.();
+  }, [askVoices, onAskedVoices, me, canWrite, voices.length]);
+
+  const nameVoices = useCallback(
+    async (segments: { id: string; speaker: string }[]) => {
+      let changed = 0;
+      for (const batch of batches(segments)) {
+        const result = await client.correctTranscript(evidenceId, batch);
+        changed += result.corrected + result.reverted;
+        landed.current = true;
+      }
+      if (changed > 0) setReading('refreshing');
+    },
+    [client, evidenceId],
+  );
+  const closeNaming = useCallback(() => {
+    setNaming(null);
+    onStop();
+    // Read again after a partial failure too: some lines carry the new name already.
+    if (landed.current) onSaved();
+    landed.current = false;
+  }, [onStop, onSaved]);
+
   const startEditing = useCallback(() => {
     setReading(null);
     setDrafts(
       Object.fromEntries(
-        lines.map((line) => [line.id, { content: line.content, speaker: line.speaker ?? '' }]),
+        lines.map((line) => [
+          line.id,
+          { content: line.content, speaker: voiceName(line.speaker ?? '') },
+        ]),
       ),
     );
     setCiting(null);
@@ -644,11 +726,19 @@ function Transcript({
       const draft = drafts[line.id];
       if (!draft) return [];
       const content = draft.content.trim();
-      const speaker = draft.speaker.trim() === '' ? null : draft.speaker.trim();
+      const typed = draft.speaker.trim();
+      const speaker =
+        typed === ''
+          ? null
+          : storedSpeaker(typed, [
+              line.speaker ?? '',
+              line.original_speaker ?? '',
+              ...voices.map((voice) => voice.label),
+            ]);
       if (content === line.content && speaker === line.speaker) return [];
       return [{ id: line.id, content, speaker }];
     });
-  }, [editing, drafts, lines]);
+  }, [editing, drafts, lines, voices]);
 
   const emptied = editing && lines.some((line) => (drafts[line.id]?.content ?? '').trim() === '');
 
@@ -674,6 +764,22 @@ function Transcript({
 
   return (
     <div className="transcript__wrap">
+      {canWrite && !editing && voices.some((voice) => voice.unnamed) ? (
+        <section className="whois" aria-label="Who is speaking?">
+          <div>
+            <h4 className="whois__title">Who is speaking?</h4>
+            <p className="muted">Name the voices and Robbie rewrites its proposals.</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn--small"
+            aria-haspopup="dialog"
+            onClick={() => setNaming({})}
+          >
+            Name voices
+          </button>
+        </section>
+      ) : null}
       <div className="transcript__bar">
         <h4 className="transcript__heading">Transcript</h4>
         {editing ? (
@@ -719,18 +825,35 @@ function Transcript({
             {editing ? (
               <EditableLine
                 line={line}
-                draft={drafts[line.id] ?? { content: line.content, speaker: line.speaker ?? '' }}
+                draft={
+                  drafts[line.id] ?? {
+                    content: line.content,
+                    speaker: voiceName(line.speaker ?? ''),
+                  }
+                }
                 onChange={(draft) => setDrafts((all) => ({ ...all, [line.id]: draft }))}
               />
             ) : (
               <>
                 <span className="transcript__said">
                   {line.speaker ? (
-                    <span
-                      className={`transcript__who transcript__who--${voiceIndex(line.speaker)}`}
-                    >
-                      {line.speaker.replace('speaker_', 'Voice ')}
-                    </span>
+                    canWrite ? (
+                      <button
+                        type="button"
+                        className={`transcript__who transcript__who--${tones.get(line.speaker)}`}
+                        aria-label={`Name ${voiceName(line.speaker)}`}
+                        aria-haspopup="dialog"
+                        onClick={() => setNaming({ focus: line.speaker! })}
+                      >
+                        {voiceName(line.speaker)}
+                      </button>
+                    ) : (
+                      <span
+                        className={`transcript__who transcript__who--${tones.get(line.speaker)}`}
+                      >
+                        {voiceName(line.speaker)}
+                      </span>
+                    )
                   ) : null}
                   <span className="transcript__text">{line.content}</span>
                   {line.edited_at ? (
@@ -810,6 +933,16 @@ function Transcript({
       ) : null}
 
       <ErrorNote error={error} />
+
+      {naming ? (
+        <NameVoicesDialog
+          lines={lines}
+          focus={naming.focus}
+          onPlay={(line) => line.start_ms !== null && onSeek(line.start_ms, line.end_ms)}
+          save={nameVoices}
+          onClose={closeNaming}
+        />
+      ) : null}
     </div>
   );
 }
@@ -849,7 +982,7 @@ function EditableLine({
             onClick={() =>
               onChange({
                 content: line.original_content ?? draft.content,
-                speaker: line.original_speaker ?? '',
+                speaker: voiceName(line.original_speaker ?? ''),
               })
             }
             title={`The model heard: "${line.original_content ?? ''}"`}
@@ -1019,18 +1152,6 @@ function lineAt(lines: readonly TranscriptSegment[], ms: number): string | null 
     candidate = line.id;
   }
   return candidate;
-}
-
-/**
- * Which of a small set of tints a voice gets.
- *
- * Wrapped rather than unbounded, because the point is only to tell adjacent speakers apart at
- * a glance. Deliberately not a colour per identity: the labels are anonymous, and a stable
- * per-person colour would imply the system knows who is talking (ADR 0018).
- */
-function voiceIndex(speaker: string): number {
-  const parsed = Number.parseInt(speaker.replace(/\D/g, ''), 10);
-  return Number.isFinite(parsed) ? ((parsed - 1) % 4) + 1 : 1;
 }
 
 /** Notes under the day they were spoken, newest day first, preserving the server's order. */

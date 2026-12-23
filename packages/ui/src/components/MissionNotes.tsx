@@ -61,7 +61,12 @@ export function MissionNotes({
                   <div className="links__claims stack stack--tight">
                     {/* Linking accepts nothing: each claim keeps the standing it has. */}
                     {note.claims.map((claim) => (
-                      <Claim key={claim.id} claim={claim} />
+                      <Claim
+                        key={claim.id}
+                        // The snapshot's claims do not repeat the space: it is the mission's.
+                        claim={{ ...claim, space_id: mission.space_id }}
+                        noteId={note.evidence_id}
+                      />
                     ))}
                   </div>
                 ) : null}

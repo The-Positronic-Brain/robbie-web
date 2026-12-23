@@ -19,6 +19,7 @@ export default defineConfig({
     'corrected.spec.ts',
     'graph.spec.ts',
     'pairing.spec.ts',
+    'voices.spec.ts',
   ],
   timeout: 45_000,
   expect: { timeout: 10_000 },

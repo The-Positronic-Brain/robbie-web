@@ -14,6 +14,7 @@ import { MoveMission } from '../components/MoveMission';
 import { useClient, useSession } from '../session';
 import { useLatest, useNotesChanged } from '../hooks';
 import { Claim } from '../components/Claim';
+import { readableStatement } from '../voices.ts';
 import { MissionNotes } from '../components/MissionNotes';
 import { Empty, ErrorNote, Loading, Panel, Revision } from '../components/Bits';
 import { Glyph, type GlyphShape, type GlyphTone } from '../components/Glyph';
@@ -238,7 +239,7 @@ function OneMission({ missionId }: { missionId: string }) {
               <article key={decision.id}>
                 <h3>{decision.title}</h3>
                 <p className="measure" style={{ marginTop: 'var(--s1)' }}>
-                  {decision.statement}
+                  {readableStatement(decision.statement)}
                 </p>
                 <div className="apparatus">
                   <span>{new Date(decision.decided_at).toLocaleString()}</span>
@@ -456,7 +457,7 @@ function Contradiction({
     <div className="contradiction">
       <div className="contradiction__side">
         <p className="contradiction__label">One claim</p>
-        <p className="measure">{contradiction.claim_a_statement}</p>
+        <p className="measure">{readableStatement(contradiction.claim_a_statement)}</p>
         <button
           className="btn btn--small"
           style={{ marginTop: 'var(--s2)' }}
@@ -468,7 +469,7 @@ function Contradiction({
       </div>
       <div className="contradiction__side">
         <p className="contradiction__label">The other</p>
-        <p className="measure">{contradiction.claim_b_statement}</p>
+        <p className="measure">{readableStatement(contradiction.claim_b_statement)}</p>
         <button
           className="btn btn--small"
           style={{ marginTop: 'var(--s2)' }}

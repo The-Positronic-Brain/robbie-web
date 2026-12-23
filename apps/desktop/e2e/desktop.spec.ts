@@ -329,6 +329,75 @@ test('citing a line proposes a claim that points at the seconds it came from', a
   expect(body.mission_id).toBeTruthy();
 });
 
+test('naming two voices sends every line with the speaker only', async ({ page }) => {
+  const note = await openPlatingNote(page);
+  await note.getByRole('button', { name: 'Name voices', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Name the voices' });
+  await dialog.getByRole('textbox', { name: 'Voice 1' }).fill('Ines');
+  await dialog.getByRole('textbox', { name: 'Voice 2' }).fill('Lucia');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const patch = (await bridgeCalls(page)).filter((call) => call.args?.method === 'PATCH');
+  expect(patch).toHaveLength(1);
+  expect(JSON.parse(patch[0]!.args.body ?? '{}').segments).toEqual([
+    { id: 'seg-1', speaker: 'Ines' },
+    { id: 'seg-2', speaker: 'Lucia' },
+  ]);
+});
+
+test('a voice label opens the naming by keyboard, and a failure keeps it open', async ({
+  page,
+}) => {
+  await page.addInitScript(`
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) =>
+      command === 'brain_request' && args.method === 'PATCH'
+        ? Promise.resolve({ status: 503, body: JSON.stringify({ title: 'Busy', status: 503 }) })
+        : original(command, args);
+  `);
+  const note = await openPlatingNote(page);
+  await note.getByRole('button', { name: 'Name Voice 2' }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Name the voices' });
+  await expect(dialog.getByRole('textbox', { name: 'Voice 2' })).toBeFocused();
+  await page.keyboard.type('Lucia');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('The names were not saved');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('the invitation on a proposal opens the note with the dialog', async ({ page }) => {
+  // A mission with a note linked to it, and a proposal read from that note.
+  await page.addInitScript(`
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const answer = await invoke(command, args);
+      if (command !== 'brain_request' || !args.path.startsWith('/v1/missions/mission-1?')) {
+        return answer;
+      }
+      const snapshot = JSON.parse(answer.body);
+      snapshot.linked_note_count = 1;
+      snapshot.suggested_notes = [];
+      snapshot.entities = [];
+      snapshot.linked_notes = [{
+        evidence_id: 'ev-voice-1', title: 'Plating hypothesis', kind: 'audio',
+        created_at: '2026-08-27T18:04:00Z', claims: [{
+          id: 'c-voice', statement: 'speaker_2 saw the capacity drop',
+          review_state: 'proposed', confidence: 0.8, needs_review_reason: null,
+        }],
+      }];
+      return { ...answer, body: JSON.stringify(snapshot) };
+    };
+  `);
+  await page.goto('/#/missions/mission-1');
+  const card = page.locator('article', { hasText: 'saw the capacity drop' });
+  await expect(card).toContainText('Voice 2 has no name yet.');
+  await card.getByRole('link', { name: 'Name voices' }).click();
+  await expect(page.getByRole('dialog', { name: 'Name the voices' })).toBeVisible();
+});
+
 /** The side panel for the selected point; its list of connections is the text version of the picture. */
 const selectedPanel = (page: Page) => page.getByRole('complementary', { name: 'Selected point' });
 

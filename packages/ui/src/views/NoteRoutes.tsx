@@ -18,7 +18,11 @@ export function VoiceRoute() {
   if (household === null) return <Loading rows={4} />;
   if (!household) return <VoiceNotes />;
   const open = params.get('open');
+  const ask = params.has('voices') ? '?voices=name' : '';
   return (
-    <Navigate to={open ? `/notes/${encodeURIComponent(open)}` : '/notes?kind=audio'} replace />
+    <Navigate
+      to={open ? `/notes/${encodeURIComponent(open)}${ask}` : '/notes?kind=audio'}
+      replace
+    />
   );
 }
